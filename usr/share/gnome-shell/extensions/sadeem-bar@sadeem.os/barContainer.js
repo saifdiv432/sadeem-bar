@@ -42,7 +42,7 @@ export class BarContainer {
         this._sysChildVisSignals = new Map();
         this._regionsIdleId = 0;
         this._startHiddenWithAnchor = false;
-        this._visibilityMode = 'always';
+        this._visibilityMode = this._settings?.get_string?.('visibility-mode') || 'always';
         this._isBarHidden = false;
         this._isWindowNear = false;
         this._unredirectInhibited = false;
@@ -158,8 +158,9 @@ export class BarContainer {
         this._rootRow.add_child(this._systemIsland);
         this._chrome.set_child(this._rootRow);
 
+        const initialWantsStruts = this._visibilityMode === 'always';
         Main.layoutManager.addChrome(this._chrome, {
-            affectsStruts: true,
+            affectsStruts: initialWantsStruts,
             trackFullscreen: true,
         });
 
@@ -445,8 +446,8 @@ export class BarContainer {
         const textColor = dark ? '#f8fafc' : '#0f172a';
         const shadowCss = floating
             ? (dark
-                ? 'box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.24);'
-                : 'box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 6px 20px rgba(0, 0, 0, 0.10), 0 1px 4px rgba(0, 0, 0, 0.06);')
+                ? 'box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);'
+                : 'box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);')
             : 'box-shadow: none;';
         const surfaceBorderCss = computeSurfaceBorderCss(
             layoutMode,
@@ -487,7 +488,8 @@ export class BarContainer {
 
         this._syncSystemSeparators();
         this._positionChrome(layoutMode, position, floating, barHeight, pad);
-        this._scheduleRegionUpdate();
+        if (this._visibilityMode === 'always')
+            this._scheduleRegionUpdate();
     }
 
     _positionChrome(layoutMode, position, floating, barHeight, pad) {
@@ -632,11 +634,11 @@ export class BarContainer {
         }
     }
 
-    setHiddenState(hidden) {
+    setHiddenState(hidden, immediate = false) {
         if (!this._isAlive())
             return;
         const nextHidden = Boolean(hidden) && this._visibilityMode !== 'always';
-        if (nextHidden === this._isBarHidden)
+        if (nextHidden === this._isBarHidden && !immediate)
             return;
         this._isBarHidden = nextHidden;
 
@@ -647,6 +649,13 @@ export class BarContainer {
 
         this._rootRow.remove_all_transitions?.();
         if (nextHidden) {
+            if (immediate) {
+                this._rootRow.translation_y = targetY;
+                this._rootRow.opacity = 0;
+                this._rootRow.visible = false;
+                this._setUnredirectInhibited(false);
+                return;
+            }
             this._rootRow.ease({
                 translation_y: targetY,
                 opacity: 0,
@@ -665,6 +674,12 @@ export class BarContainer {
             if (this._visibilityMode !== 'always' && !this._isBarHidden)
                 this._setUnredirectInhibited(true);
             this._rootRow.visible = true;
+            if (immediate) {
+                this._rootRow.translation_y = 0;
+                this._rootRow.opacity = 255;
+                this._chrome?.queue_redraw?.();
+                return;
+            }
             this._rootRow.ease({
                 translation_y: 0,
                 opacity: 255,

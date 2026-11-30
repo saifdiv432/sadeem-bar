@@ -252,7 +252,7 @@ export class WindowPreviewPopup {
             reactive: true,
             track_hover: true,
             can_focus: true,
-            button_mask: St.ButtonMask.ONE,
+            button_mask: St.ButtonMask.PRIMARY,
             y_align: Clutter.ActorAlign.CENTER,
             child: new St.Icon({
                 icon_name: 'window-close-symbolic',

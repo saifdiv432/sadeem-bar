@@ -102,6 +102,7 @@ export default class SadeemBarExtension extends Extension {
                 appIcons: secApps,
                 windowPreviews: secPreview,
                 monitorIndex: i,
+                deferInitialEval: true,
             });
 
             secApps.updateButtonRadii();
@@ -129,12 +130,15 @@ export default class SadeemBarExtension extends Extension {
         this._layoutSignals = [];
         this._secondaryBars = [];
 
+        // Immediately and synchronously hide default GNOME Dash & top PanelBox before building chrome
+        if (Main.overview?.dash) {
+            try {
+                Main.overview.dash.hide();
+            } catch (_e) {}
+        }
+
         const primaryIdx = Main.layoutManager?.primaryIndex ?? 0;
-        this._barContainer = new BarContainer(
-            this._settings,
-            () => this._appIcons?.syncIconGeometries?.(),
-            { monitorIndex: primaryIdx, isPrimary: true },
-        );
+        const initLayoutMode = this._settings.get_string('layout-mode');
         this._panelManager = new PanelManager(
             () => {
                 this._appIcons?.updateAppsButtonVisibility(this._panelManager.hasSadeemMenu);
@@ -146,6 +150,13 @@ export default class SadeemBarExtension extends Extension {
                 this._intellihide?.update();
             },
             (isOpen) => this._intellihide?.onMenuStateChanged?.(isOpen),
+        );
+        this._panelManager.hidePanelImmediate(initLayoutMode);
+
+        this._barContainer = new BarContainer(
+            this._settings,
+            () => this._appIcons?.syncIconGeometries?.(),
+            { monitorIndex: primaryIdx, isPrimary: true },
         );
         this._windowPreviews = new WindowPreviewPopup({
             settings: this._settings,
@@ -164,14 +175,9 @@ export default class SadeemBarExtension extends Extension {
             appIcons: this._appIcons,
             windowPreviews: this._windowPreviews,
             monitorIndex: primaryIdx,
+            deferInitialEval: true,
         });
 
-        // Hide default GNOME Overview dash while sadeem-bar is active to avoid duplicate docks
-        if (Main.overview?.dash) {
-            try {
-                Main.overview.dash.hide();
-            } catch (_e) {}
-        }
         if (Main.overview) {
             const showId = Main.overview.connect('showing', () => {
                 this._forEachBar((b) => {

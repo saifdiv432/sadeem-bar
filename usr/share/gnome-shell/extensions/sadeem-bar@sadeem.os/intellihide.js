@@ -57,8 +57,8 @@ export class IntellihideController {
         this._trigger = new St.Widget({
             name: 'sadeemBarEdgeTrigger',
             style_class: 'sadeem-bar-edge-trigger',
-            reactive: true,
-            track_hover: true,
+            reactive: false,
+            track_hover: false,
             opacity: 0,
             visible: false,
         });
@@ -82,7 +82,8 @@ export class IntellihideController {
         });
 
         this._connectSignals();
-        this.update(true);
+        if (!options.deferInitialEval)
+            this.update(true);
     }
 
     _isAlive() {
@@ -230,16 +231,29 @@ export class IntellihideController {
         // Show trigger ONLY when bar is currently hidden in an autohide/dodge mode and monitor is NOT fullscreen
         if (!mon || Boolean(mon.inFullscreen) || this._visMode === 'always' || !this._currentHidden) {
             this._cancelTriggerRestore();
+            this._triggerHovered = false;
+            this._trigger.reactive = false;
+            this._trigger.track_hover = false;
             this._trigger.visible = false;
+            this._trigger.hide?.();
             return;
         }
 
         const applyTrigger = () => {
-            if (!this._isAlive() || this._visMode === 'always' || !this._currentHidden)
+            if (!this._isAlive() || this._visMode === 'always' || !this._currentHidden) {
+                this._trigger.reactive = false;
+                this._trigger.track_hover = false;
+                this._trigger.visible = false;
+                this._trigger.hide?.();
                 return;
+            }
             const curMon = this._getMonitor();
             if (!curMon || Boolean(curMon.inFullscreen)) {
+                this._triggerHovered = false;
+                this._trigger.reactive = false;
+                this._trigger.track_hover = false;
                 this._trigger.visible = false;
+                this._trigger.hide?.();
                 return;
             }
             const layoutMode = this._settings.get_string('layout-mode');
@@ -248,7 +262,10 @@ export class IntellihideController {
 
             this._trigger.set_position(curMon.x, trigY);
             this._trigger.set_size(curMon.width, 3);
+            this._trigger.reactive = true;
+            this._trigger.track_hover = true;
             this._trigger.visible = true;
+            this._trigger.show?.();
         };
 
         this._cancelTriggerRestore();
@@ -512,7 +529,8 @@ export class IntellihideController {
                 this._revealedUntilUs = nowUs + 400000;
             }
             this._currentHidden = shouldHide;
-            this._barContainer?.setHiddenState?.(shouldHide);
+            const immediateTransition = isInitialEval || inFullscreen || !this._barContainer?.chromeActor?.mapped;
+            this._barContainer?.setHiddenState?.(shouldHide, immediateTransition);
             this._syncTriggerState(isInitialEval || inFullscreen);
         } else if (inFullscreen) {
             this._syncTriggerState(true);

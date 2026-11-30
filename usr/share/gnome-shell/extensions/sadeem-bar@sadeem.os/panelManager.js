@@ -513,26 +513,51 @@ export class PanelManager {
         const specs = this._startSpecs;
         const pillH = Math.max(32, Math.round(Number(specs.sysPillHeight) || 44));
 
+        const btn = this._resolveSystemButton(rec);
+        if (btn && !btn.is_destroyed?.()) {
+            rec.sysBtn = btn;
+            if (rec.savedBtnStyle === undefined) {
+                rec.savedBtnStyle = btn.get_style?.() || '';
+                rec.savedBtnTrackHover = ('track_hover' in btn) ? btn.track_hover : undefined;
+                rec.savedBtnYAlign = ('y_align' in btn) ? btn.y_align : undefined;
+                rec.savedBtnXAlign = ('x_align' in btn) ? btn.x_align : undefined;
+                rec.savedBtnYExpand = ('y_expand' in btn) ? btn.y_expand : undefined;
+                rec.savedBtnXExpand = ('x_expand' in btn) ? btn.x_expand : undefined;
+                rec.savedBtnHasSysClass = Boolean(btn.has_style_class_name?.('sadeem-bar-sys-btn'));
+            }
+            btn.add_style_class_name?.('sadeem-bar-sys-btn');
+            if ('y_expand' in btn)
+                btn.y_expand = true;
+            if ('y_align' in btn)
+                btn.y_align = Clutter.ActorAlign.FILL;
+            if ('x_expand' in btn)
+                btn.x_expand = true;
+            if ('x_align' in btn)
+                btn.x_align = Clutter.ActorAlign.FILL;
+            try {
+                btn.set_style(`min-height: ${pillH}px; height: ${pillH}px;`);
+            } catch (_e) {}
+        }
+
         if (rec.pill && !rec.pill.is_destroyed?.()) {
             this._suppressInnerTrackHover(rec);
-            try {
-                rec.pill.set_style(`min-height: ${pillH}px; height: ${pillH}px;`);
-            } catch (_e) {}
-        } else {
-            const btn = this._resolveSystemButton(rec);
-            if (btn && !btn.is_destroyed?.()) {
-                rec.sysBtn = btn;
-                if (rec.savedBtnStyle === undefined) {
-                    rec.savedBtnStyle = btn.get_style?.() || '';
-                    rec.savedBtnTrackHover = ('track_hover' in btn) ? btn.track_hover : undefined;
-                    rec.savedBtnYAlign = ('y_align' in btn) ? btn.y_align : undefined;
-                }
-                if ('y_align' in btn)
-                    btn.y_align = Clutter.ActorAlign.CENTER;
-                try {
-                    btn.set_style(`min-height: ${pillH}px; height: ${pillH}px;`);
-                } catch (_e) {}
+            rec.actor.y_expand = true;
+            rec.actor.y_align = Clutter.ActorAlign.FILL;
+            rec.actor.x_expand = true;
+            rec.actor.x_align = Clutter.ActorAlign.FILL;
+            if (rec.ind && rec.ind !== rec.actor && !rec.ind.is_destroyed?.()) {
+                if ('y_expand' in rec.ind)
+                    rec.ind.y_expand = true;
+                if ('y_align' in rec.ind)
+                    rec.ind.y_align = Clutter.ActorAlign.FILL;
+                if ('x_expand' in rec.ind)
+                    rec.ind.x_expand = true;
+                if ('x_align' in rec.ind)
+                    rec.ind.x_align = Clutter.ActorAlign.FILL;
             }
+            try {
+                rec.pill.set_style(`min-height: ${pillH}px; height: ${pillH}px; padding: 0px;`);
+            } catch (_e) {}
         }
 
         if (!rec.savedIcons)
@@ -599,10 +624,18 @@ export class PanelManager {
             rec.savedTrackHoverActors = null;
         }
         if (rec.sysBtn && !rec.sysBtn.is_destroyed?.()) {
+            if (!rec.savedBtnHasSysClass)
+                rec.sysBtn.remove_style_class_name?.('sadeem-bar-sys-btn');
             if (rec.savedBtnTrackHover !== undefined && 'track_hover' in rec.sysBtn)
                 rec.sysBtn.track_hover = rec.savedBtnTrackHover;
             if (rec.savedBtnYAlign !== undefined && 'y_align' in rec.sysBtn)
                 rec.sysBtn.y_align = rec.savedBtnYAlign;
+            if (rec.savedBtnXAlign !== undefined && 'x_align' in rec.sysBtn)
+                rec.sysBtn.x_align = rec.savedBtnXAlign;
+            if (rec.savedBtnYExpand !== undefined && 'y_expand' in rec.sysBtn)
+                rec.sysBtn.y_expand = rec.savedBtnYExpand;
+            if (rec.savedBtnXExpand !== undefined && 'x_expand' in rec.sysBtn)
+                rec.sysBtn.x_expand = rec.savedBtnXExpand;
             if (rec.savedBtnStyle !== undefined) {
                 try {
                     rec.sysBtn.set_style(rec.savedBtnStyle || null);
@@ -758,17 +791,22 @@ export class PanelManager {
 
         const savedYAlign = item.actor.y_align;
         const savedXAlign = item.actor.x_align;
-        item.actor.y_align = Clutter.ActorAlign.CENTER;
+        const savedYExpand = ('y_expand' in item.actor) ? item.actor.y_expand : undefined;
+        const savedXExpand = ('x_expand' in item.actor) ? item.actor.x_expand : undefined;
 
         let savedIndYAlign;
         let savedIndXAlign;
+        let savedIndYExpand;
+        let savedIndXExpand;
         if (item.ind && item.ind !== item.actor) {
-            if ('y_align' in item.ind) {
+            if ('y_align' in item.ind)
                 savedIndYAlign = item.ind.y_align;
-                item.ind.y_align = Clutter.ActorAlign.CENTER;
-            }
             if ('x_align' in item.ind)
                 savedIndXAlign = item.ind.x_align;
+            if ('y_expand' in item.ind)
+                savedIndYExpand = item.ind.y_expand;
+            if ('x_expand' in item.ind)
+                savedIndXExpand = item.ind.x_expand;
         }
 
         currentParent.remove_child(item.actor);
@@ -780,9 +818,14 @@ export class PanelManager {
         if (isStart) {
             const startBtnSize = Math.max(32, Math.round(Number(this._startSpecs.buttonSize || this._startSpecs.buttonWidth) || 48));
             const startRadius = Math.max(0, Math.round(Number(this._innerRadius) || 17));
+            item.actor.y_align = Clutter.ActorAlign.CENTER;
             item.actor.x_align = Clutter.ActorAlign.CENTER;
-            if (item.ind && item.ind !== item.actor && 'x_align' in item.ind)
-                item.ind.x_align = Clutter.ActorAlign.CENTER;
+            if (item.ind && item.ind !== item.actor) {
+                if ('y_align' in item.ind)
+                    item.ind.y_align = Clutter.ActorAlign.CENTER;
+                if ('x_align' in item.ind)
+                    item.ind.x_align = Clutter.ActorAlign.CENTER;
+            }
             pill = new St.Bin({
                 style_class: 'sadeem-bar-start-pill',
                 style: `width: ${startBtnSize}px; height: ${startBtnSize}px; border-radius: ${startRadius}px; padding: 0px; margin: 0px;`,
@@ -797,12 +840,25 @@ export class PanelManager {
             targetContainer.add_child(pill);
         } else if (isSystemSlot && !isScreencast) {
             const pillH = Math.max(32, Math.round(Number(this._startSpecs.sysPillHeight) || 44));
-            item.actor.x_align = Clutter.ActorAlign.CENTER;
-            if (item.ind && item.ind !== item.actor && 'x_align' in item.ind)
-                item.ind.x_align = Clutter.ActorAlign.CENTER;
+            if ('y_expand' in item.actor)
+                item.actor.y_expand = true;
+            item.actor.y_align = Clutter.ActorAlign.FILL;
+            if ('x_expand' in item.actor)
+                item.actor.x_expand = true;
+            item.actor.x_align = Clutter.ActorAlign.FILL;
+            if (item.ind && item.ind !== item.actor) {
+                if ('y_expand' in item.ind)
+                    item.ind.y_expand = true;
+                if ('y_align' in item.ind)
+                    item.ind.y_align = Clutter.ActorAlign.FILL;
+                if ('x_expand' in item.ind)
+                    item.ind.x_expand = true;
+                if ('x_align' in item.ind)
+                    item.ind.x_align = Clutter.ActorAlign.FILL;
+            }
             pill = new St.Bin({
                 style_class: 'sadeem-bar-sys-pill',
-                style: `min-height: ${pillH}px; height: ${pillH}px;`,
+                style: `min-height: ${pillH}px; height: ${pillH}px; padding: 0px;`,
                 reactive: true,
                 track_hover: true,
                 can_focus: false,
@@ -813,6 +869,9 @@ export class PanelManager {
             pill.set_child(item.actor);
             targetContainer.add_child(pill);
         } else {
+            item.actor.y_align = Clutter.ActorAlign.CENTER;
+            if (item.ind && item.ind !== item.actor && 'y_align' in item.ind)
+                item.ind.y_align = Clutter.ActorAlign.CENTER;
             targetContainer.add_child(item.actor);
         }
 
@@ -835,12 +894,20 @@ export class PanelManager {
             savedBtnStyle: undefined,
             savedBtnTrackHover: undefined,
             savedBtnYAlign: undefined,
+            savedBtnXAlign: undefined,
+            savedBtnYExpand: undefined,
+            savedBtnXExpand: undefined,
+            savedBtnHasSysClass: undefined,
             savedHiddenState: null,
             overrideAnchor: null,
             savedYAlign,
             savedXAlign,
+            savedYExpand,
+            savedXExpand,
             savedIndYAlign,
             savedIndXAlign,
+            savedIndYExpand,
+            savedIndXExpand,
             destroySigId: 0,
             menuOpenSigId: 0,
             actorVisSigId: 0,
@@ -982,19 +1049,9 @@ export class PanelManager {
         }
     }
 
-    applyMode(layoutMode, position, targets, startSpecs = null, innerRadius = null) {
-        this._pruneDestroyed();
-        this._layoutMode = layoutMode || 'islands';
-        this._position = position === 'top' ? 'top' : 'bottom';
-        this._targets = targets;
-        if (startSpecs || innerRadius !== null)
-            this.updateSystemVisualSpecs(startSpecs, innerRadius);
-
-        if (layoutMode === 'dock') {
-            this.restore();
+    hidePanelImmediate(layoutMode = 'islands') {
+        if (layoutMode === 'dock')
             return;
-        }
-
         const panelBox = Main.layoutManager?.panelBox;
         if (!this._panelHidden && panelBox) {
             this._savedPanelVisible = panelBox.visible || Boolean(Main.layoutManager?.primaryMonitor?.inFullscreen);
@@ -1016,6 +1073,22 @@ export class PanelManager {
                 });
             }
         }
+    }
+
+    applyMode(layoutMode, position, targets, startSpecs = null, innerRadius = null) {
+        this._pruneDestroyed();
+        this._layoutMode = layoutMode || 'islands';
+        this._position = position === 'top' ? 'top' : 'bottom';
+        this._targets = targets;
+        if (startSpecs || innerRadius !== null)
+            this.updateSystemVisualSpecs(startSpecs, innerRadius);
+
+        if (layoutMode === 'dock') {
+            this.restore();
+            return;
+        }
+
+        this.hidePanelImmediate(layoutMode);
 
         // Update arrow sides, alignment, visual specs & containers for already-relocated items
         const arrowSide = this._position === 'top' ? St.Side.TOP : St.Side.BOTTOM;
@@ -1091,11 +1164,19 @@ export class PanelManager {
                         this._restoreRecordVisualState(rec);
                         rec.actor.y_align = rec.savedYAlign;
                         rec.actor.x_align = rec.savedXAlign;
+                        if (rec.savedYExpand !== undefined && 'y_expand' in rec.actor)
+                            rec.actor.y_expand = rec.savedYExpand;
+                        if (rec.savedXExpand !== undefined && 'x_expand' in rec.actor)
+                            rec.actor.x_expand = rec.savedXExpand;
                         if (rec.ind && rec.ind !== rec.actor) {
                             if (rec.savedIndYAlign !== undefined && 'y_align' in rec.ind)
                                 rec.ind.y_align = rec.savedIndYAlign;
                             if (rec.savedIndXAlign !== undefined && 'x_align' in rec.ind)
                                 rec.ind.x_align = rec.savedIndXAlign;
+                            if (rec.savedIndYExpand !== undefined && 'y_expand' in rec.ind)
+                                rec.ind.y_expand = rec.savedIndYExpand;
+                            if (rec.savedIndXExpand !== undefined && 'x_expand' in rec.ind)
+                                rec.ind.x_expand = rec.savedIndXExpand;
                         }
                         if (origParent && !origParent.is_destroyed?.()) {
                             const idx = Math.max(0, Math.min(rec.origIndex, origParent.get_n_children()));

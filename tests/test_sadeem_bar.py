@@ -335,7 +335,7 @@ class TestSadeemBar(unittest.TestCase):
         self.assertIn("quickSettingsContainer", bc_src)
         self.assertIn("addChrome", bc_src)
         self.assertIn("removeChrome", bc_src)
-        self.assertIn("affectsStruts: true", bc_src)
+        self.assertIn("affectsStruts: initialWantsStruts", bc_src)
         self.assertIn("_applyVisualStyle()", bc_src)
         self.assertIn("_isAlive()", bc_src)
         self.assertIn("_chromeDestroyId", bc_src)
@@ -552,6 +552,63 @@ print('BAR_UTILS_GJS_OK');
                 if os.path.exists(tpath):
                     os.unlink(tpath)
 
+
+    def test_v101_hitbox_startup_and_gnome51_css_fixes(self):
+        import re
+
+        with open(os.path.join(EXT_DIR, "extension.js"), "r", encoding="utf-8") as f:
+            ext_src = f.read()
+        with open(os.path.join(EXT_DIR, "barContainer.js"), "r", encoding="utf-8") as f:
+            bc_src = f.read()
+        with open(os.path.join(EXT_DIR, "panelManager.js"), "r", encoding="utf-8") as f:
+            pm_src = f.read()
+        with open(os.path.join(EXT_DIR, "intellihide.js"), "r", encoding="utf-8") as f:
+            ih_src = f.read()
+        with open(os.path.join(EXT_DIR, "appIcons.js"), "r", encoding="utf-8") as f:
+            ai_src = f.read()
+        with open(os.path.join(EXT_DIR, "windowPreviews.js"), "r", encoding="utf-8") as f:
+            wp_src = f.read()
+        with open(os.path.join(EXT_DIR, "stylesheet.css"), "r", encoding="utf-8") as f:
+            css_src = f.read()
+
+        # 1. Full system pill hitbox on clickable button + disabled edge trigger when bar is visible
+        self.assertIn("sadeem-bar-sys-btn", pm_src)
+        self.assertIn("Clutter.ActorAlign.FILL", pm_src)
+        self.assertIn("y_expand = true", pm_src)
+        self.assertIn(".sadeem-bar-sys-btn", css_src)
+        self.assertRegex(
+            css_src,
+            r"\.sadeem-bar-system-tray\s+\.sadeem-bar-sys-pill\s*\{[^}]*padding:\s*0;",
+        )
+        self.assertIn("this._trigger.reactive = false;", ih_src)
+        self.assertIn("this._trigger.visible = false;", ih_src)
+        self.assertIn("this._trigger.reactive = true;", ih_src)
+
+        # 2. No unlock flicker or maximized window resize: affectsStruts starts false for non-'always', synchronous hide
+        self.assertIn("const initialWantsStruts = this._visibilityMode === 'always';", bc_src)
+        self.assertIn("affectsStruts: initialWantsStruts", bc_src)
+        self.assertIn("setHiddenState(hidden, immediate = false)", bc_src)
+        self.assertIn("deferInitialEval: true", ext_src)
+        self.assertIn("if (!options.deferInitialEval)", ih_src)
+        self.assertIn("this._barContainer?.setHiddenState?.(shouldHide, immediateTransition)", ih_src)
+
+        # 3. Immediate synchronous dash + panelBox hide at top of enable()
+        enable_idx = ext_src.index("enable()")
+        bar_ctor_idx = ext_src.index("new BarContainer(", enable_idx)
+        pre_bar_block = ext_src[enable_idx:bar_ctor_idx]
+        self.assertIn("Main.overview.dash.hide()", pre_bar_block)
+        self.assertIn("this._panelManager.hidePanelImmediate(", pre_bar_block)
+
+        # 4. GNOME 51 valid St.ButtonMask.PRIMARY & single-value box-shadow (no multi-value commas)
+        for src in (ext_src, bc_src, pm_src, ih_src, ai_src, wp_src):
+            self.assertNotIn("St.ButtonMask.ONE", src)
+        self.assertIn("St.ButtonMask.PRIMARY", ai_src)
+        self.assertIn("St.ButtonMask.PRIMARY", wp_src)
+
+        for prop_val in re.findall(r"box-shadow:\s*([^;'\"`]+)", css_src + "\n" + bc_src):
+            # Ignore alpha commas inside rgba(...)
+            stripped = re.sub(r"rgba?\([^)]*\)", "COLOR", prop_val)
+            self.assertNotIn(",", stripped, f"Multi-value comma box-shadow unsupported in St CSS: {prop_val}")
 
     def test_spec_and_license(self):
         with open(os.path.join(REPO_ROOT, "sadeem-bar.spec"), "r", encoding="utf-8") as f:

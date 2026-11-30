@@ -282,7 +282,7 @@ export class AppIconsBar {
             reactive: true,
             can_focus: true,
             track_hover: true,
-            button_mask: St.ButtonMask.ONE,
+            button_mask: St.ButtonMask.PRIMARY,
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._appsBtn.set_child(new St.Icon({
@@ -815,7 +815,7 @@ export class AppIconsBar {
             reactive: true,
             can_focus: true,
             track_hover: true,
-            button_mask: St.ButtonMask.ONE,
+            button_mask: St.ButtonMask.PRIMARY,
             y_align: Clutter.ActorAlign.CENTER,
         });
         btn.set_accessible_name(app.get_name());
@@ -1141,7 +1141,7 @@ export class AppIconsBar {
                 reactive: true,
                 can_focus: true,
                 track_hover: true,
-                button_mask: St.ButtonMask.ONE,
+                button_mask: St.ButtonMask.PRIMARY,
                 y_align: Clutter.ActorAlign.CENTER,
             });
             trashBtn.set_child(new St.Icon({
@@ -1165,7 +1165,7 @@ export class AppIconsBar {
                 reactive: true,
                 can_focus: true,
                 track_hover: true,
-                button_mask: St.ButtonMask.ONE,
+                button_mask: St.ButtonMask.PRIMARY,
                 y_align: Clutter.ActorAlign.CENTER,
             });
             deskBtn.set_child(new St.Icon({
