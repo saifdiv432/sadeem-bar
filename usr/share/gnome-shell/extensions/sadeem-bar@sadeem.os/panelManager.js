@@ -348,18 +348,21 @@ export class PanelManager {
         if (!menu || !bp)
             return;
         const arrowSide = this._position === 'top' ? St.Side.TOP : St.Side.BOTTOM;
-        this._applyMenuArrowSide(rec, arrowSide, false);
+        const sideChanged = (bp._arrowSide !== arrowSide) || (menu._arrowSide !== arrowSide);
+        if (sideChanged)
+            this._applyMenuArrowSide(rec, arrowSide, false);
+
+        const hasCustomAnchor = Boolean(rec.overrideAnchor && !rec.overrideAnchor.is_destroyed?.() && rec.overrideAnchor.mapped);
+        if (!sideChanged && !hasCustomAnchor && rec.key !== 'sadeem-menu')
+            return;
 
         const applyPos = () => {
             if (!rec?.actor || rec.actor.is_destroyed?.() || this._restoring)
                 return;
-            const anchor = (rec.overrideAnchor && !rec.overrideAnchor.is_destroyed?.() && rec.overrideAnchor.mapped)
-                ? rec.overrideAnchor
-                : rec.actor;
+            const anchor = hasCustomAnchor ? rec.overrideAnchor : rec.actor;
             if (anchor && !anchor.is_destroyed?.() && anchor.mapped) {
                 try {
                     bp.setPosition?.(anchor, menu._arrowAlignment ?? 0.0);
-                    bp.queue_relayout?.();
                 } catch (_e) {}
             }
         };
@@ -922,12 +925,6 @@ export class PanelManager {
 
         if (pill) {
             this._syncPillVisibility(rec);
-            rec.pillHoverSigId = pill.connect('notify::hover', () => {
-                if (pill.hover)
-                    pill.add_style_class_name(hoverCls);
-                else
-                    pill.remove_style_class_name(hoverCls);
-            });
             rec.pillPressSigId = pill.connect('button-press-event', (_p, event) => {
                 if ((event.get_button?.() || 1) === 1 && event.get_source?.() === pill) {
                     item.ind?.menu?.toggle?.();
@@ -1060,6 +1057,8 @@ export class PanelManager {
                 this._savedPanelAffectsStruts = tracked.affectsStruts;
                 tracked.affectsStruts = false;
             }
+            panelBox.remove_all_transitions?.();
+            panelBox.opacity = 0;
             panelBox.hide();
             panelBox.set_height(0);
             this._panelHidden = true;
@@ -1067,6 +1066,8 @@ export class PanelManager {
             if (!this._panelVisibleGuardId) {
                 this._panelVisibleGuardId = panelBox.connect('notify::visible', () => {
                     if (!this._restoring && this._panelHidden && panelBox.visible) {
+                        panelBox.remove_all_transitions?.();
+                        panelBox.opacity = 0;
                         panelBox.hide();
                         panelBox.set_height(0);
                     }
@@ -1192,6 +1193,7 @@ export class PanelManager {
             const panelBox = Main.layoutManager?.panelBox;
             if (this._panelHidden && panelBox) {
                 panelBox.set_height(-1);
+                panelBox.opacity = 255;
                 panelBox.visible = this._savedPanelVisible;
                 const tracked = this._findTrackedPanelRecord(panelBox);
                 if (tracked && 'affectsStruts' in tracked)

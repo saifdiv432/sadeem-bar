@@ -561,7 +561,8 @@ export class IntellihideController {
             return;
         if (isOpen) {
             this._cancelLeaveGrace();
-            this._evaluate();
+            if (this._currentHidden)
+                this._evaluate();
         } else {
             this._scheduleLeaveGrace();
         }

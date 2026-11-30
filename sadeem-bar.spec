@@ -1,5 +1,5 @@
 Name:           sadeem-bar
-Version:        %{?pkg_version}%{!?pkg_version:1.0.3}
+Version:        %{?pkg_version}%{!?pkg_version:1.0.4}
 Release:        1
 Summary:        Sadeem Bar — Native GNOME Shell Archipelago / Panel / Dock Extension
 License:        GPL-3.0-or-later
@@ -51,6 +51,11 @@ install -D -m 0644 usr/share/glib-2.0/schemas/org.sadeem.bar.gschema.xml \
 %{_datadir}/glib-2.0/schemas/org.sadeem.bar.gschema.xml
 
 %changelog
+- Tue Dec 01 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.4-1
+- Remove redundant JS hover class toggling on system/start pills to eliminate double CSS restyles
+- Avoid redundant boxPointer relayouts and synchronous intellihide evaluation on menu open while bar is visible
+- Zero panelBox opacity and clear transitions in hidePanelImmediate to prevent boot startup animation flash
+
 - Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.3-1
 - Fix intellihide oscillation loop by avoiding reactive/track_hover thrashing on edge trigger and guarding trigger/bar hover with pointer-edge coordinates
 
