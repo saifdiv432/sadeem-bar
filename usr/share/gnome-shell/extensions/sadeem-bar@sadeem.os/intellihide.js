@@ -57,8 +57,8 @@ export class IntellihideController {
         this._trigger = new St.Widget({
             name: 'sadeemBarEdgeTrigger',
             style_class: 'sadeem-bar-edge-trigger',
-            reactive: false,
-            track_hover: false,
+            reactive: true,
+            track_hover: true,
             opacity: 0,
             visible: false,
         });
@@ -191,6 +191,26 @@ export class IntellihideController {
         return this._isPointerInRevealBand();
     }
 
+    _isPointerAtTriggerEdge() {
+        if (typeof global.get_pointer !== 'function')
+            return true;
+        const mon = this._getMonitor();
+        if (!mon)
+            return false;
+        const [px, py] = global.get_pointer();
+        if (px < mon.x || px > mon.x + mon.width)
+            return false;
+        if (py < mon.y || py > mon.y + mon.height)
+            return false;
+        const effPos = computeEffectivePosition(
+            this._settings.get_string('layout-mode'),
+            this._settings.get_string('position'),
+        );
+        if (effPos === 'top')
+            return py <= (mon.y + 6);
+        return py >= (mon.y + mon.height - 6);
+    }
+
     _startPointerPoll() {
         if (!this._isAlive() || this._pointerPollId || this._visMode === 'always' || this._currentHidden)
             return;
@@ -232,28 +252,19 @@ export class IntellihideController {
         if (!mon || Boolean(mon.inFullscreen) || this._visMode === 'always' || !this._currentHidden) {
             this._cancelTriggerRestore();
             this._triggerHovered = false;
-            this._trigger.reactive = false;
-            this._trigger.track_hover = false;
             this._trigger.visible = false;
-            this._trigger.hide?.();
             return;
         }
 
         const applyTrigger = () => {
             if (!this._isAlive() || this._visMode === 'always' || !this._currentHidden) {
-                this._trigger.reactive = false;
-                this._trigger.track_hover = false;
                 this._trigger.visible = false;
-                this._trigger.hide?.();
                 return;
             }
             const curMon = this._getMonitor();
             if (!curMon || Boolean(curMon.inFullscreen)) {
                 this._triggerHovered = false;
-                this._trigger.reactive = false;
-                this._trigger.track_hover = false;
                 this._trigger.visible = false;
-                this._trigger.hide?.();
                 return;
             }
             const layoutMode = this._settings.get_string('layout-mode');
@@ -262,10 +273,7 @@ export class IntellihideController {
 
             this._trigger.set_position(curMon.x, trigY);
             this._trigger.set_size(curMon.width, 3);
-            this._trigger.reactive = true;
-            this._trigger.track_hover = true;
             this._trigger.visible = true;
-            this._trigger.show?.();
         };
 
         this._cancelTriggerRestore();
@@ -294,8 +302,8 @@ export class IntellihideController {
             }
             const appsH = Boolean(this._barContainer?.appsIslandActor?.hover);
             const sysH = Boolean(this._barContainer?.systemIslandActor?.hover);
-            this._barHovered = appsH || sysH;
-            this._triggerHovered = Boolean(this._trigger?.hover);
+            this._barHovered = !this._currentHidden && (appsH || sysH);
+            this._triggerHovered = Boolean(this._trigger?.visible && this._trigger?.hover) && this._isPointerAtTriggerEdge();
 
             if (this._barHovered || this._triggerHovered || (!this._currentHidden && this._isPointerInRevealBand())) {
                 this._cancelLeaveGrace();
@@ -527,6 +535,10 @@ export class IntellihideController {
                 }
             } else {
                 this._revealedUntilUs = nowUs + 400000;
+            }
+            if (shouldHide) {
+                this._barHovered = false;
+                this._triggerHovered = false;
             }
             this._currentHidden = shouldHide;
             const immediateTransition = isInitialEval || inFullscreen || !this._barContainer?.chromeActor?.mapped;

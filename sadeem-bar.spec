@@ -1,5 +1,5 @@
 Name:           sadeem-bar
-Version:        %{?pkg_version}%{!?pkg_version:1.0.2}
+Version:        %{?pkg_version}%{!?pkg_version:1.0.3}
 Release:        1
 Summary:        Sadeem Bar — Native GNOME Shell Archipelago / Panel / Dock Extension
 License:        GPL-3.0-or-later
@@ -51,6 +51,9 @@ install -D -m 0644 usr/share/glib-2.0/schemas/org.sadeem.bar.gschema.xml \
 %{_datadir}/glib-2.0/schemas/org.sadeem.bar.gschema.xml
 
 %changelog
+- Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.3-1
+- Fix intellihide oscillation loop by avoiding reactive/track_hover thrashing on edge trigger and guarding trigger/bar hover with pointer-edge coordinates
+
 * Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.2-1
 - Fix ReferenceError in IntellihideController constructor by destructuring deferInitialEval
 

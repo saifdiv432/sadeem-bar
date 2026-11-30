@@ -580,9 +580,10 @@ print('BAR_UTILS_GJS_OK');
             css_src,
             r"\.sadeem-bar-system-tray\s+\.sadeem-bar-sys-pill\s*\{[^}]*padding:\s*0;",
         )
-        self.assertIn("this._trigger.reactive = false;", ih_src)
         self.assertIn("this._trigger.visible = false;", ih_src)
-        self.assertIn("this._trigger.reactive = true;", ih_src)
+        self.assertIn("this._trigger.visible = true;", ih_src)
+        self.assertIn("_isPointerAtTriggerEdge()", ih_src)
+        self.assertIn("!this._currentHidden && (appsH || sysH)", ih_src)
 
         # 2. No unlock flicker or maximized window resize: affectsStruts starts false for non-'always', synchronous hide
         self.assertIn("const initialWantsStruts = this._visibilityMode === 'always';", bc_src)
