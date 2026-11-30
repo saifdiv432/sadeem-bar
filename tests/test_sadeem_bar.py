@@ -589,7 +589,7 @@ print('BAR_UTILS_GJS_OK');
         self.assertIn("affectsStruts: initialWantsStruts", bc_src)
         self.assertIn("setHiddenState(hidden, immediate = false)", bc_src)
         self.assertIn("deferInitialEval: true", ext_src)
-        self.assertIn("if (!options.deferInitialEval)", ih_src)
+        self.assertIn("if (!deferInitialEval)", ih_src)
         self.assertIn("this._barContainer?.setHiddenState?.(shouldHide, immediateTransition)", ih_src)
 
         # 3. Immediate synchronous dash + panelBox hide at top of enable()

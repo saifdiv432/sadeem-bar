@@ -1,5 +1,5 @@
 Name:           sadeem-bar
-Version:        %{?pkg_version}%{!?pkg_version:1.0.1}
+Version:        %{?pkg_version}%{!?pkg_version:1.0.2}
 Release:        1
 Summary:        Sadeem Bar — Native GNOME Shell Archipelago / Panel / Dock Extension
 License:        GPL-3.0-or-later
@@ -51,6 +51,9 @@ install -D -m 0644 usr/share/glib-2.0/schemas/org.sadeem.bar.gschema.xml \
 %{_datadir}/glib-2.0/schemas/org.sadeem.bar.gschema.xml
 
 %changelog
+* Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.2-1
+- Fix ReferenceError in IntellihideController constructor by destructuring deferInitialEval
+
 * Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.1-1
 - Make full .sadeem-bar-sys-pill hover capsule clickable via .sadeem-bar-sys-btn FILL layout and padding
 - Disable intellihide edge trigger reactivity/visibility cleanly when bar is visible

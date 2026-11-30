@@ -24,7 +24,7 @@ export function isWindowMaximized(win) {
 }
 
 export class IntellihideController {
-    constructor({ settings, barContainer, panelManager, appIcons, windowPreviews = null, monitorIndex = null }) {
+    constructor({ settings, barContainer, panelManager, appIcons, windowPreviews = null, monitorIndex = null, deferInitialEval = false }) {
         this._settings = settings;
         this._barContainer = barContainer;
         this._panelManager = panelManager;
@@ -82,7 +82,7 @@ export class IntellihideController {
         });
 
         this._connectSignals();
-        if (!options.deferInitialEval)
+        if (!deferInitialEval)
             this.update(true);
     }
 
