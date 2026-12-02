@@ -247,11 +247,21 @@ export class BarContainer {
         this._sysChildVisSignals.delete(child);
     }
 
-    _bindSignals() {
-        if (Main.layoutManager) {
-            const monId = Main.layoutManager.connect('monitors-changed', () => this.updateLayout());
-            this._signals.push({ obj: Main.layoutManager, id: monId });
+    _disconnectAllSignals() {
+        for (const child of [...this._sysChildVisSignals.keys()])
+            this._unwatchSystemChildVisibility(child);
+        this._sysChildVisSignals.clear();
+
+        for (const item of this._signals) {
+            try {
+                if (item.obj && item.id)
+                    item.obj.disconnect(item.id);
+            } catch (_e) {}
         }
+        this._signals = [];
+    }
+
+    _bindSignals() {
         if (this._ifaceSettings) {
             const csId = this._ifaceSettings.connect('changed::color-scheme', () => this._applyVisualStyle());
             this._signals.push({ obj: this._ifaceSettings, id: csId });
@@ -288,6 +298,7 @@ export class BarContainer {
                     } catch (_e) {}
                     this._regionsIdleId = 0;
                 }
+                this._disconnectAllSignals();
                 this._setUnredirectInhibited(false);
                 this._chrome = null;
             });
@@ -525,7 +536,7 @@ export class BarContainer {
     }
 
     _onBarScroll(event) {
-        if (this._destroyed || this._settings.get_string('scroll-action') === 'none')
+        if (this._destroyed || this._settings.get_string('scroll-action') !== 'switch-workspace')
             return Clutter.EVENT_PROPAGATE;
 
         const dir = event.get_scroll_direction?.();
@@ -819,17 +830,7 @@ export class BarContainer {
             this._regionsIdleId = 0;
         }
 
-        for (const child of [...this._sysChildVisSignals.keys()])
-            this._unwatchSystemChildVisibility(child);
-        this._sysChildVisSignals.clear();
-
-        for (const item of this._signals) {
-            try {
-                if (item.obj && item.id)
-                    item.obj.disconnect(item.id);
-            } catch (_e) {}
-        }
-        this._signals = [];
+        this._disconnectAllSignals();
 
         if (this._chrome) {
             if (this._chromeDestroyId && !this._chrome.is_destroyed?.()) {

@@ -23,6 +23,7 @@ export class WindowPreviewPopup {
         this._settings = settings || null;
         this._onStateChanged = onStateChanged;
         this._signals = [];
+        this._winSignals = [];
         this._showTimerId = 0;
         this._hideTimerId = 0;
         this._isOpen = false;
@@ -116,7 +117,7 @@ export class WindowPreviewPopup {
                         mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     });
                 }
-            } else if (!this._activeBtn?.hover) {
+            } else if (!this._isActiveBtnHovered()) {
                 this.scheduleHide();
             }
         });
@@ -190,15 +191,26 @@ export class WindowPreviewPopup {
         }
     }
 
-    _closeWindowAndUpdate(win) {
-        if (this._destroyed || !win)
-            return;
-        try {
-            const ts = global.get_current_time ? global.get_current_time() : 0;
-            win.delete(ts);
-        } catch (_e) {}
+    _isActiveBtnHovered() {
+        return Boolean(this._activeBtn && !this._activeBtn.is_destroyed?.() && this._activeBtn.hover);
+    }
 
-        const remaining = this._currentWindows.filter((w) => w && w !== win);
+    _clearWinSignals() {
+        for (const item of this._winSignals) {
+            try {
+                if (item.win && item.id)
+                    item.win.disconnect(item.id);
+            } catch (_e) {}
+        }
+        this._winSignals = [];
+    }
+
+    _removeWindowAndRefresh(win) {
+        if (this._destroyed || !this._isOpen)
+            return;
+        const remaining = this._windowsProvider
+            ? this._resolveWindows(this._windowsProvider).filter((w) => w && w !== win)
+            : this._currentWindows.filter((w) => w && w !== win);
         if (remaining.length === 0) {
             this.hideImmediate();
             return;
@@ -209,6 +221,18 @@ export class WindowPreviewPopup {
         } else {
             this.hideImmediate();
         }
+    }
+
+    _closeWindowAndUpdate(win) {
+        if (this._destroyed || !win)
+            return;
+        try {
+            const ts = global.get_current_time ? global.get_current_time() : 0;
+            win.delete(ts);
+        } catch (_e) {}
+        if (this._destroyed || !this._isOpen || !this._currentWindows.includes(win))
+            return;
+        this._removeWindowAndRefresh(win);
     }
 
     _buildWindowCard(app, win, focusWin, minLabelText) {
@@ -376,13 +400,23 @@ export class WindowPreviewPopup {
 
         this._popup.remove_all_transitions?.();
         this._cardsBox.remove_all_transitions?.();
+        this._clearWinSignals();
         this._popup.set_text_direction(Clutter.get_default_text_direction());
         this._cardsBox.destroy_all_children();
 
         const focusWin = global.display?.focus_window || null;
         const minLabelText = isArabicUi() ? 'مصغّرة' : 'Minimized';
-        for (const win of wins)
+        for (const win of wins) {
+            if (typeof win.connect === 'function') {
+                try {
+                    const unmId = win.connect('unmanaged', () => {
+                        this._removeWindowAndRefresh(win);
+                    });
+                    this._winSignals.push({ win, id: unmId });
+                } catch (_e) {}
+            }
             this._cardsBox.add_child(this._buildWindowCard(app, win, focusWin, minLabelText));
+        }
 
         const mon = this._getMonitor(this._monitorIndex);
         const needScroll = wins.length > 5;
@@ -459,6 +493,7 @@ export class WindowPreviewPopup {
         if (this._destroyed || !this._popup || this._popup.is_destroyed?.())
             return;
         this._isOpen = false;
+        this._clearWinSignals();
 
         this._popup.remove_all_transitions?.();
         const hideOffset = this._position === 'top' ? -6 : 6;
@@ -542,7 +577,8 @@ export class WindowPreviewPopup {
             this._hideTimerId = 0;
             if (this._destroyed)
                 return GLib.SOURCE_REMOVE;
-            if (this._popup?.hover || this._activeBtn?.hover)
+            const popupHovered = Boolean(this._popup && !this._popup.is_destroyed?.() && this._popup.hover);
+            if (popupHovered || this._isActiveBtnHovered())
                 return GLib.SOURCE_REMOVE;
             this._animateHide();
             return GLib.SOURCE_REMOVE;
@@ -552,6 +588,7 @@ export class WindowPreviewPopup {
     hideImmediate() {
         this._cancelShowTimer();
         this._cancelHideTimer();
+        this._clearWinSignals();
         const wasReportedOpen = Boolean(this._isOpen || this._popup?.visible);
         this._isOpen = false;
         this._activeBtn = null;

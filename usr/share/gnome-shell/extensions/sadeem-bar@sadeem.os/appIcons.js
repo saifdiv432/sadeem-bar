@@ -527,7 +527,7 @@ export class AppIconsBar {
 
             for (const entry of this._entries) {
                 const btn = entry.btn;
-                if (!btn || btn.is_destroyed?.() || btn.get_stage() == null)
+                if (!btn || btn.is_destroyed?.() || !btn.mapped || btn.get_stage() == null)
                     continue;
                 const [rawX, rawY] = btn.get_transformed_position();
                 const [rawW, rawH] = btn.get_transformed_size();
@@ -612,7 +612,7 @@ export class AppIconsBar {
             this._windowPreviews?.hideImmediate?.();
     }
 
-    _getSortedAppWindows(app) {
+    _getAppWindows(app, { stable = false } = {}) {
         let wins = (app?.get_windows?.() || []).filter((w) => !w.is_skip_taskbar?.());
         if (this._isolateWorkspaces) {
             const activeWs = global.workspace_manager?.get_active_workspace?.();
@@ -625,8 +625,23 @@ export class AppIconsBar {
         if (this._isMonitorIsolationActive()) {
             wins = wins.filter((w) => w.get_monitor?.() === this._monitorIndex);
         }
-        wins.sort((a, b) => (b.get_user_time?.() || 0) - (a.get_user_time?.() || 0));
+        if (stable) {
+            wins.sort((a, b) =>
+                (a.get_stable_sequence?.() ?? a.get_id?.() ?? 0) -
+                (b.get_stable_sequence?.() ?? b.get_id?.() ?? 0)
+            );
+        } else {
+            wins.sort((a, b) => (b.get_user_time?.() || 0) - (a.get_user_time?.() || 0));
+        }
         return wins;
+    }
+
+    _getSortedAppWindows(app) {
+        return this._getAppWindows(app, { stable: false });
+    }
+
+    _getStableAppWindows(app) {
+        return this._getAppWindows(app, { stable: true });
     }
 
     _destroyMenu(menu) {
@@ -689,12 +704,16 @@ export class AppIconsBar {
         this._menus.push(menu);
 
         menu.connect('open-state-changed', (_m, isOpen) => {
+            if (this._destroyed)
+                return;
             if (typeof this._onMenuStateChanged === 'function')
                 this._onMenuStateChanged(Boolean(isOpen));
             if (!isOpen) {
                 let idleId = 0;
                 idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
                     this._menuDestroyIdleIds.delete(idleId);
+                    if (this._destroyed)
+                        return GLib.SOURCE_REMOVE;
                     this._destroyMenu(menu);
                     return GLib.SOURCE_REMOVE;
                 });
@@ -923,13 +942,14 @@ export class AppIconsBar {
                         target.minimize();
                 }
             } else if (action === 'cycle') {
-                if (curWins.length <= 1) {
-                    if (curWins[0])
-                        Main.activateWindow(curWins[0]);
+                const cycleWins = this._getStableAppWindows(app);
+                if (cycleWins.length <= 1) {
+                    if (cycleWins[0])
+                        Main.activateWindow(cycleWins[0]);
                 } else {
                     const focused = global.display?.focus_window;
-                    const idx = curWins.indexOf(focused);
-                    const nxt = idx >= 0 ? curWins[(idx + 1) % curWins.length] : curWins[0];
+                    const idx = cycleWins.indexOf(focused);
+                    const nxt = idx >= 0 ? cycleWins[(idx + 1) % cycleWins.length] : cycleWins[0];
                     Main.activateWindow(nxt);
                 }
             } else if (curWins[0]) {
@@ -963,15 +983,15 @@ export class AppIconsBar {
             this._lastScrollUs = nowUs;
 
             if (scrollAction === 'cycle-windows') {
-                const curWins = this._getSortedAppWindows(app);
-                if (curWins.length === 0)
+                const cycleWins = this._getStableAppWindows(app);
+                if (cycleWins.length === 0)
                     return Clutter.EVENT_PROPAGATE;
                 const focused = global.display?.focus_window;
-                const idx = curWins.indexOf(focused);
+                const idx = cycleWins.indexOf(focused);
                 const nextIdx = idx < 0
                     ? 0
-                    : (idx + delta + curWins.length) % curWins.length;
-                Main.activateWindow(curWins[nextIdx]);
+                    : (idx + delta + cycleWins.length) % cycleWins.length;
+                Main.activateWindow(cycleWins[nextIdx]);
                 return Clutter.EVENT_STOP;
             }
 
@@ -1224,6 +1244,7 @@ export class AppIconsBar {
         }
         this._windowGeomTimerIds.clear();
 
+        this._clearMenus();
         for (const id of this._menuDestroyIdleIds) {
             try {
                 GLib.source_remove(id);
@@ -1245,7 +1266,6 @@ export class AppIconsBar {
 
         this._clearAllIconGeometries();
         this._entries = [];
-        this._clearMenus();
 
         if (this._tooltip) {
             try {

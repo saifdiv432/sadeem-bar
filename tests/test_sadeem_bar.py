@@ -146,8 +146,15 @@ class TestSadeemBar(unittest.TestCase):
                 code = f.read()
             self.assertNotIn("vertical: true", code, f"Deprecated St.BoxLayout vertical property in {fname}")
             if has_gjs:
-                r = subprocess.run(["gjs", "-m", fpath], capture_output=True, text=True, env=_gjs_env(), timeout=10)
-                self.assertNotIn("SyntaxError", r.stderr, f"GJS SyntaxError in {fname}: {r.stderr}")
+                js_lit = json.dumps(fpath)
+                parse_cmd = (
+                    "const GLib = imports.gi.GLib; "
+                    f"const [ok, bytes] = GLib.file_get_contents({js_lit}); "
+                    "if (!ok) throw new Error('read failed'); "
+                    "Reflect.parse(imports.byteArray.toString(bytes), { target: 'module' });"
+                )
+                r = subprocess.run(["gjs", "-c", parse_cmd], capture_output=True, text=True, env=_gjs_env(), timeout=10)
+                self.assertEqual(r.returncode, 0, f"GJS ESM syntax check failed in {fname}: {r.stderr}")
 
         with open(os.path.join(EXT_DIR, "extension.js"), "r", encoding="utf-8") as f:
             ext_src = f.read()
@@ -610,6 +617,84 @@ print('BAR_UTILS_GJS_OK');
             # Ignore alpha commas inside rgba(...)
             stripped = re.sub(r"rgba?\([^)]*\)", "COLOR", prop_val)
             self.assertNotIn(",", stripped, f"Multi-value comma box-shadow unsupported in St CSS: {prop_val}")
+
+    def test_v105_wave2_fixes(self):
+        import re
+
+        with open(os.path.join(EXT_DIR, "extension.js"), "r", encoding="utf-8") as f:
+            ext_src = f.read()
+        with open(os.path.join(EXT_DIR, "panelManager.js"), "r", encoding="utf-8") as f:
+            pm_src = f.read()
+        with open(os.path.join(EXT_DIR, "appIcons.js"), "r", encoding="utf-8") as f:
+            ai_src = f.read()
+        with open(os.path.join(EXT_DIR, "barContainer.js"), "r", encoding="utf-8") as f:
+            bc_src = f.read()
+        with open(os.path.join(EXT_DIR, "windowPreviews.js"), "r", encoding="utf-8") as f:
+            wp_src = f.read()
+        with open(os.path.join(EXT_DIR, "intellihide.js"), "r", encoding="utf-8") as f:
+            ih_src = f.read()
+
+        # 1. Menu open calls _onMenuStateChanged before _syncOpenMenuPosition + deferred reposition timer cleanup
+        open_state_block = pm_src.split("item.ind.menu.connect('open-state-changed'", 1)[1].split("if (rec.group === 'start')", 1)[0]
+        self.assertLess(
+            open_state_block.index("this._onMenuStateChanged("),
+            open_state_block.index("this._syncOpenMenuPosition(rec)"),
+        )
+        self.assertIn("repositionTimeoutId", pm_src)
+        self.assertIn("_isActorOrAncestorSliding", pm_src)
+        disconnect_block = pm_src.split("_disconnectRecordSignals(rec)", 1)[1].split("_pruneDestroyed()", 1)[0]
+        self.assertIn("rec.repositionTimeoutId", disconnect_block)
+
+        # 2. AppIconsBar context menu idle leak guard + _clearMenus() before clearing _menuDestroyIdleIds
+        ctx_open_block = ai_src.split("menu.connect('open-state-changed'", 1)[1].split("const titleItem", 1)[0]
+        self.assertGreaterEqual(ctx_open_block.count("if (this._destroyed)"), 2)
+        destroy_block = ai_src.split("destroy()", 1)[1]
+        self.assertLess(
+            destroy_block.index("this._clearMenus()"),
+            destroy_block.index("this._menuDestroyIdleIds.clear()"),
+        )
+
+        # 3. Stable window order for cycling (3+ windows), strict switch-workspace scroll, and !btn.mapped check
+        self.assertIn("get_stable_sequence", ai_src)
+        self.assertIn("_getStableAppWindows", ai_src)
+        self.assertIn("!btn.mapped", ai_src)
+        self.assertIn("scrollAction === 'cycle-windows'", ai_src)
+        self.assertIn("this._settings.get_string('scroll-action') !== 'switch-workspace'", bc_src)
+
+        # 4. WindowPreviewPopup destroyed _activeBtn guard + unmanaged window signals
+        self.assertIn("_isActiveBtnHovered", wp_src)
+        self.assertIn("!this._activeBtn.is_destroyed?.()", wp_src)
+        self.assertIn("win.connect('unmanaged'", wp_src)
+        self.assertIn("_clearWinSignals", wp_src)
+
+        # 5. isWindowMaximized strict H|V mask, reveal band X bounds, monitors-changed ordering, BarContainer signal disconnect
+        max_fn = ih_src.split("export function isWindowMaximized", 1)[1].split("export class IntellihideController", 1)[0]
+        self.assertIn("(flags & both) === both", max_fn)
+        band_fn = ih_src.split("_isPointerInRevealBand()", 1)[1].split("_isPointerInBarZone()", 1)[0]
+        self.assertIn("barRect.x - 16", band_fn)
+        self.assertIn("barRect.x + barRect.width + 16", band_fn)
+        # Preserve v1.0.3 / v1.0.4 intellihide & panelBox safeguards
+        self.assertIn("panelBox.opacity = 0;", pm_src)
+        self.assertIn("reactive: true,", ih_src)
+        self.assertIn("track_hover: true,", ih_src)
+        self.assertIn("_isPointerAtTriggerEdge()", ih_src)
+        self.assertIn("!this._currentHidden && (appsH || sysH)", ih_src)
+        # No competing monitors-changed handlers in barContainer.js or intellihide.js
+        self.assertNotIn("monitors-changed", bc_src)
+        self.assertNotIn("monitors-changed", ih_src)
+        mon_block = ext_src.split("connect('monitors-changed'", 1)[1].split("this._layoutSignals.push", 1)[0]
+        self.assertLess(mon_block.index("_monitorIndex = nextPrimaryIdx"), mon_block.index("this._syncStructure()"))
+        # BarContainer chrome destroy disconnects _signals
+        chrome_destroy_block = bc_src.split("this._chrome.connect('destroy'", 1)[1].split("_hasVisibleChildren", 1)[0]
+        self.assertIn("this._disconnectAllSignals()", chrome_destroy_block)
+
+        # Spec changelog headers must start with '* ' (never '- ')
+        with open(os.path.join(REPO_ROOT, "sadeem-bar.spec"), "r", encoding="utf-8") as f:
+            spec = f.read()
+        changelog = spec.split("%changelog", 1)[1]
+        for line in changelog.splitlines():
+            if re.match(r"^[-*]\s+(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+", line):
+                self.assertTrue(line.startswith("* "), f"Invalid %changelog header prefix: {line}")
 
     def test_spec_and_license(self):
         with open(os.path.join(REPO_ROOT, "sadeem-bar.spec"), "r", encoding="utf-8") as f:

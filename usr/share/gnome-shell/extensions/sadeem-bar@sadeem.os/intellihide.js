@@ -15,8 +15,11 @@ export function isWindowMaximized(win) {
         // Mutter 50/51 uses is_maximized(); keep fallbacks for GNOME 48-49
         if (typeof win.is_maximized === 'function')
             return Boolean(win.is_maximized());
-        if (typeof win.get_maximized === 'function')
-            return Boolean(win.get_maximized() & (Meta.MaximizeFlags.HORIZONTAL | Meta.MaximizeFlags.VERTICAL));
+        if (typeof win.get_maximized === 'function') {
+            const flags = win.get_maximized();
+            const both = Meta.MaximizeFlags.HORIZONTAL | Meta.MaximizeFlags.VERTICAL;
+            return (flags & both) === both;
+        }
         return Boolean(win.maximized_horizontally && win.maximized_vertically);
     } catch (_e) {
         return false;
@@ -177,6 +180,10 @@ export class IntellihideController {
         if (py < mon.y || py > mon.y + mon.height)
             return false;
         const barRect = this._barContainer?.getRestingBarRect?.();
+        if (barRect && Number.isFinite(barRect.x) && Number.isFinite(barRect.width) && barRect.width > 0) {
+            if (px < barRect.x - 16 || px > barRect.x + barRect.width + 16)
+                return false;
+        }
         const outerHeight = barRect?.height || 56;
         const effPos = barRect?.position || computeEffectivePosition(
             this._settings.get_string('layout-mode'),
@@ -380,9 +387,6 @@ export class IntellihideController {
                     this._scheduleEval();
             });
         }
-
-        if (Main.layoutManager)
-            this._connectObj(Main.layoutManager, 'monitors-changed', () => this.update(true));
 
         if (Main.overview) {
             this._connectObj(Main.overview, 'showing', () => {

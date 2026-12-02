@@ -1,5 +1,5 @@
 Name:           sadeem-bar
-Version:        %{?pkg_version}%{!?pkg_version:1.0.4}
+Version:        %{?pkg_version}%{!?pkg_version:1.0.5}
 Release:        1
 Summary:        Sadeem Bar — Native GNOME Shell Archipelago / Panel / Dock Extension
 License:        GPL-3.0-or-later
@@ -51,12 +51,19 @@ install -D -m 0644 usr/share/glib-2.0/schemas/org.sadeem.bar.gschema.xml \
 %{_datadir}/glib-2.0/schemas/org.sadeem.bar.gschema.xml
 
 %changelog
-- Tue Dec 01 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.4-1
+* Wed Dec 02 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.5-1
+- Trigger intellihide reveal before positioning open panel menus and re-anchor after slide-in
+- Prevent GLib.idle_add leak after AppIconsBar destroy by clearing context menus first and guarding destroyed state
+- Use stable window sequence for 3+ window cycling, restrict bar scroll workspace switching to switch-workspace, and check mapped in syncIconGeometries
+- Guard WindowPreviewPopup against destroyed active button hover and listen to unmanaged signals to drop closed window clones
+- Fix GNOME 48-49 isWindowMaximized flag mask, bound reveal band X check to barRect, eliminate monitors-changed index race, disconnect BarContainer signals on chrome destroy, and fix spec changelog headers
+
+* Tue Dec 01 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.4-1
 - Remove redundant JS hover class toggling on system/start pills to eliminate double CSS restyles
 - Avoid redundant boxPointer relayouts and synchronous intellihide evaluation on menu open while bar is visible
 - Zero panelBox opacity and clear transitions in hidePanelImmediate to prevent boot startup animation flash
 
-- Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.3-1
+* Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.3-1
 - Fix intellihide oscillation loop by avoiding reactive/track_hover thrashing on edge trigger and guarding trigger/bar hover with pointer-edge coordinates
 
 * Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.2-1

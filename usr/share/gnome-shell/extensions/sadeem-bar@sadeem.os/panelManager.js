@@ -135,6 +135,12 @@ export class PanelManager {
             } catch (_e) {}
             rec.repositionIdleId = 0;
         }
+        if (rec.repositionTimeoutId) {
+            try {
+                GLib.source_remove(rec.repositionTimeoutId);
+            } catch (_e) {}
+            rec.repositionTimeoutId = 0;
+        }
         if (rec.destroySigId && rec.actor && !rec.actor.is_destroyed?.()) {
             try {
                 rec.actor.disconnect(rec.destroySigId);
@@ -342,6 +348,20 @@ export class PanelManager {
         }
     }
 
+    _isActorOrAncestorSliding(actor) {
+        let cur = actor;
+        while (cur && !cur.is_destroyed?.()) {
+            if (cur.visible === false)
+                return true;
+            if (Math.abs(Number(cur.translation_y) || 0) > 0.5)
+                return true;
+            if (typeof cur.get_transition === 'function' && cur.get_transition('translation-y'))
+                return true;
+            cur = cur.get_parent?.();
+        }
+        return false;
+    }
+
     _syncOpenMenuPosition(rec) {
         const menu = rec?.ind?.menu;
         const bp = menu?._boxPointer;
@@ -352,17 +372,28 @@ export class PanelManager {
         if (sideChanged)
             this._applyMenuArrowSide(rec, arrowSide, false);
 
+        const resolveAnchor = () => {
+            if (rec.overrideAnchor && !rec.overrideAnchor.is_destroyed?.())
+                return rec.overrideAnchor;
+            return rec.actor;
+        };
+        const initialAnchor = resolveAnchor();
         const hasCustomAnchor = Boolean(rec.overrideAnchor && !rec.overrideAnchor.is_destroyed?.() && rec.overrideAnchor.mapped);
-        if (!sideChanged && !hasCustomAnchor && rec.key !== 'sadeem-menu')
+        const needsDeferredReposition = Boolean(
+            initialAnchor &&
+            (!initialAnchor.mapped || this._isActorOrAncestorSliding(initialAnchor))
+        );
+        if (!sideChanged && !hasCustomAnchor && rec.key !== 'sadeem-menu' && !needsDeferredReposition)
             return;
 
         const applyPos = () => {
             if (!rec?.actor || rec.actor.is_destroyed?.() || this._restoring)
                 return;
-            const anchor = hasCustomAnchor ? rec.overrideAnchor : rec.actor;
+            const anchor = resolveAnchor();
             if (anchor && !anchor.is_destroyed?.() && anchor.mapped) {
                 try {
-                    bp.setPosition?.(anchor, menu._arrowAlignment ?? 0.0);
+                    bp.setPosition?.(anchor, menu._arrowAlignment ?? (rec.key === 'sadeem-menu' ? 0.0 : 0.5));
+                    bp.queue_relayout?.();
                 } catch (_e) {}
             }
         };
@@ -379,7 +410,23 @@ export class PanelManager {
             }
             rec.repositionIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
                 rec.repositionIdleId = 0;
-                if (menu.isOpen)
+                if (!this._restoring && menu.isOpen)
+                    applyPos();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+
+        // If anchor was unmapped or bar is still sliding in, re-anchor after slide-in completes (~200ms)
+        if (needsDeferredReposition) {
+            if (rec.repositionTimeoutId) {
+                try {
+                    GLib.source_remove(rec.repositionTimeoutId);
+                } catch (_e) {}
+                rec.repositionTimeoutId = 0;
+            }
+            rec.repositionTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 210, () => {
+                rec.repositionTimeoutId = 0;
+                if (!this._restoring && menu.isOpen)
                     applyPos();
                 return GLib.SOURCE_REMOVE;
             });
@@ -918,6 +965,7 @@ export class PanelManager {
             pillHoverSigId: 0,
             pillPressSigId: 0,
             repositionIdleId: 0,
+            repositionTimeoutId: 0,
         };
 
         const hoverCls = isStart ? 'sadeem-bar-start-pill-hover' : 'sadeem-bar-sys-pill-hover';
@@ -959,16 +1007,31 @@ export class PanelManager {
             if (rec.pill && item.ind.menu.isOpen)
                 rec.pill.add_style_class_name(activeCls);
             rec.menuOpenSigId = item.ind.menu.connect('open-state-changed', (_m, isOpen) => {
+                const open = Boolean(isOpen);
                 if (rec.pill && !rec.pill.is_destroyed?.()) {
-                    if (isOpen)
+                    if (open)
                         rec.pill.add_style_class_name(activeCls);
                     else
                         rec.pill.remove_style_class_name(activeCls);
                 }
-                if (isOpen && !this._restoring)
-                    this._syncOpenMenuPosition(rec);
                 if (!this._restoring && typeof this._onMenuStateChanged === 'function')
-                    this._onMenuStateChanged(Boolean(isOpen));
+                    this._onMenuStateChanged(open);
+                if (open && !this._restoring) {
+                    this._syncOpenMenuPosition(rec);
+                } else if (!open) {
+                    if (rec.repositionIdleId) {
+                        try {
+                            GLib.source_remove(rec.repositionIdleId);
+                        } catch (_e) {}
+                        rec.repositionIdleId = 0;
+                    }
+                    if (rec.repositionTimeoutId) {
+                        try {
+                            GLib.source_remove(rec.repositionTimeoutId);
+                        } catch (_e) {}
+                        rec.repositionTimeoutId = 0;
+                    }
+                }
             });
         }
 
