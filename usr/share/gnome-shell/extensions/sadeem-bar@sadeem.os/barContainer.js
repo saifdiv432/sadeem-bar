@@ -889,74 +889,149 @@ export class BarContainer {
             this._appsIsland.reactive = false;
 
             const showFullSys = targetCornerMode === 'system-island';
-            this._trayExtBox.visible = showFullSys;
-            this._quickSettingsSlot.visible = showFullSys;
-            this._syncSystemSeparators();
-            this._applySurfaceStylesOnly();
-
-            const targetTx = this._computeCornerPeekTargetTx();
-            this._systemIsland.opacity = 255;
-            if (immediate) {
-                this._appsIsland.translation_y = targetY;
-                this._appsIsland.opacity = 0;
-                this._systemIsland.translation_x = targetTx;
+            if (immediate || showFullSys) {
+                this._trayExtBox.visible = showFullSys;
+                this._quickSettingsSlot.visible = showFullSys;
+                this._syncSystemSeparators();
+                const targetTx = this._computeCornerPeekTargetTx();
+                this._systemIsland.opacity = 255;
+                if (immediate) {
+                    this._appsIsland.translation_y = targetY;
+                    this._appsIsland.opacity = 0;
+                    this._systemIsland.translation_x = targetTx;
+                    return;
+                }
+                this._appsIsland.ease({
+                    translation_y: targetY,
+                    opacity: 0,
+                    duration: 210,
+                    mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                });
+                this._systemIsland.ease({
+                    translation_x: targetTx,
+                    duration: 210,
+                    mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                });
                 return;
             }
+
+            // Clock-only corner peek: fade out before shrinking width so layout never jumps visibly
             this._appsIsland.ease({
                 translation_y: targetY,
                 opacity: 0,
-                duration: 180,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                duration: 200,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
             this._systemIsland.ease({
-                translation_x: targetTx,
-                duration: 180,
+                opacity: 0,
+                duration: 95,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => {
+                    if (!this._isAlive() || !this._isBarHidden || this._activeCornerPeekMode !== 'clock')
+                        return;
+                    this._trayExtBox.visible = false;
+                    this._quickSettingsSlot.visible = false;
+                    this._syncSystemSeparators();
+                    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                        if (!this._isAlive() || !this._isBarHidden || this._activeCornerPeekMode !== 'clock')
+                            return GLib.SOURCE_REMOVE;
+                        this._systemIsland.translation_x = this._computeCornerPeekTargetTx();
+                        this._systemIsland.ease({
+                            opacity: 255,
+                            duration: 130,
+                            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                        });
+                        return GLib.SOURCE_REMOVE;
+                    });
+                },
             });
         } else {
+            const prevCornerMode = this._activeCornerPeekMode;
             this._activeCornerPeekMode = 'none';
             if (this._visibilityMode !== 'always')
                 this._setUnredirectInhibited(true);
             this._panelSpacer.reactive = true;
             this._appsIsland.reactive = true;
-            this._trayExtBox.visible = true;
-            this._quickSettingsSlot.visible = true;
-            this._syncSystemSeparators();
-            this._applySurfaceStylesOnly();
             this._rootRow.visible = true;
 
             if (wasCornerPeek) {
                 this._rootRow.translation_y = 0;
                 this._rootRow.opacity = 255;
-                if (immediate) {
-                    this._appsIsland.translation_y = 0;
-                    this._appsIsland.opacity = 255;
-                    this._systemIsland.translation_x = 0;
-                    this._chrome.clip_to_allocation = false;
-                    this._chrome?.queue_redraw?.();
+                if (immediate || prevCornerMode === 'system-island') {
+                    this._trayExtBox.visible = true;
+                    this._quickSettingsSlot.visible = true;
+                    this._syncSystemSeparators();
+                    if (immediate) {
+                        this._appsIsland.translation_y = 0;
+                        this._appsIsland.opacity = 255;
+                        this._systemIsland.translation_x = 0;
+                        this._systemIsland.opacity = 255;
+                        this._chrome.clip_to_allocation = false;
+                        this._chrome?.queue_redraw?.();
+                        return;
+                    }
+                    this._appsIsland.ease({
+                        translation_y: 0,
+                        opacity: 255,
+                        duration: 210,
+                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                    });
+                    this._systemIsland.ease({
+                        translation_x: 0,
+                        opacity: 255,
+                        duration: 210,
+                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                        onComplete: () => {
+                            if (!this._isAlive())
+                                return;
+                            if (!this._isBarHidden) {
+                                this._chrome.clip_to_allocation = false;
+                                this._chrome?.queue_redraw?.();
+                            }
+                        },
+                    });
                     return;
                 }
+
+                // Returning from clock-only corner peek smoothly without width-jump stutter
                 this._appsIsland.ease({
                     translation_y: 0,
                     opacity: 255,
-                    duration: 180,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    duration: 210,
+                    mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
                 });
                 this._systemIsland.ease({
-                    translation_x: 0,
-                    duration: 180,
+                    opacity: 0,
+                    duration: 80,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     onComplete: () => {
-                        if (!this._isAlive())
+                        if (!this._isAlive() || this._isBarHidden)
                             return;
-                        if (!this._isBarHidden) {
-                            this._chrome.clip_to_allocation = false;
-                            this._chrome?.queue_redraw?.();
-                        }
+                        this._trayExtBox.visible = true;
+                        this._quickSettingsSlot.visible = true;
+                        this._syncSystemSeparators();
+                        this._systemIsland.translation_x = 0;
+                        this._systemIsland.ease({
+                            opacity: 255,
+                            duration: 140,
+                            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                            onComplete: () => {
+                                if (!this._isAlive())
+                                    return;
+                                if (!this._isBarHidden) {
+                                    this._chrome.clip_to_allocation = false;
+                                    this._chrome?.queue_redraw?.();
+                                }
+                            },
+                        });
                     },
                 });
                 return;
             }
+            this._trayExtBox.visible = true;
+            this._quickSettingsSlot.visible = true;
+            this._syncSystemSeparators();
+            this._applySurfaceStylesOnly();
 
             this._chrome.clip_to_allocation = false;
             this._appsIsland.translation_y = 0;

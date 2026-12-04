@@ -133,9 +133,25 @@ export default class SadeemBarExtension extends Extension {
         this._secondaryBars = [];
 
         // Immediately and synchronously hide default GNOME Dash & top PanelBox before building chrome
+        this._dashShowSignalId = 0;
+        this._startupCompleteSignalId = 0;
         if (Main.overview?.dash) {
             try {
                 Main.overview.dash.hide();
+                this._dashShowSignalId = Main.overview.dash.connect('show', () => {
+                    try { Main.overview.dash.hide(); } catch (_e) {}
+                });
+            } catch (_e) {}
+        }
+        if (Main.layoutManager?._startingUp) {
+            try {
+                this._startupCompleteSignalId = Main.layoutManager.connect('startup-complete', () => {
+                    try {
+                        if (Main.overview?.visible)
+                            Main.overview.hide();
+                        Main.overview?.dash?.hide();
+                    } catch (_e) {}
+                });
             } catch (_e) {}
         }
 
@@ -355,6 +371,14 @@ export default class SadeemBarExtension extends Extension {
         this._overviewSignals = [];
         this._layoutSignals = [];
 
+        if (this._startupCompleteSignalId && Main.layoutManager) {
+            try { Main.layoutManager.disconnect(this._startupCompleteSignalId); } catch (_e) {}
+            this._startupCompleteSignalId = 0;
+        }
+        if (this._dashShowSignalId && Main.overview?.dash) {
+            try { Main.overview.dash.disconnect(this._dashShowSignalId); } catch (_e) {}
+            this._dashShowSignalId = 0;
+        }
         if (Main.overview?.dash) {
             try {
                 Main.overview.dash.show();
