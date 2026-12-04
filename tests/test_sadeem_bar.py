@@ -752,6 +752,29 @@ print('BAR_UTILS_GJS_OK');
         self.assertIn("this._barContainer?.setFullscreen?.(inFullscreen)", ih_src)
         self.assertIn("getCornerPeekScreenRect", ih_src)
 
+    def test_v111_no_edge_oscillation_outside_islands(self):
+        with open(os.path.join(EXT_DIR, "intellihide.js"), "r", encoding="utf-8") as f:
+            ih_src = f.read()
+
+        # Verify _isPointerAtTriggerEdge keeps bar visible when !_currentHidden even outside island X bounds
+        on_hover_block = ih_src.split("const onHoverChanged = () => {", 1)[1].split("this._connectObj(this._trigger", 1)[0]
+        self.assertIn("this._isPointerAtTriggerEdge()", on_hover_block)
+        self.assertIn("(!this._currentHidden && (appsH || sysH)) || (!this._currentHidden && atTriggerEdge)", on_hover_block)
+
+        eval_block = ih_src.split("_evaluate(allowHideNow = false)", 1)[1].split("if (isWindowNear !== this._currentNear)", 1)[0]
+        self.assertIn("this._isPointerAtTriggerEdge()", eval_block)
+        self.assertIn("(!this._currentHidden && (appsH || sysH)) || (!this._currentHidden && atTriggerEdge)", eval_block)
+        self.assertIn("(!this._currentHidden && this._isPointerInRevealBand()) ||", eval_block)
+        self.assertIn("(!this._currentHidden && atTriggerEdge)", eval_block)
+        # Preserve _trigger reactive: true, track_hover: true and visible toggling
+        self.assertIn("reactive: true,", ih_src)
+        self.assertIn("track_hover: true,", ih_src)
+        self.assertIn("this._trigger.visible = false;", ih_src)
+        self.assertIn("this._trigger.visible = true;", ih_src)
+
+        with open(os.path.join(REPO_ROOT, "sadeem-bar.spec"), "r", encoding="utf-8") as f:
+            self.assertIn("1.1.1-1", f.read())
+
     def test_spec_and_license(self):
         with open(os.path.join(REPO_ROOT, "sadeem-bar.spec"), "r", encoding="utf-8") as f:
             spec = f.read()

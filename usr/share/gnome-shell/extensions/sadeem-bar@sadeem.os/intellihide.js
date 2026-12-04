@@ -325,10 +325,11 @@ export class IntellihideController {
             }
             const appsH = Boolean(this._barContainer?.appsIslandActor?.hover);
             const sysH = Boolean(this._barContainer?.systemIslandActor?.hover);
-            this._barHovered = !this._currentHidden && (appsH || sysH);
-            this._triggerHovered = Boolean(this._trigger?.visible && this._trigger?.hover) && this._isPointerAtTriggerEdge();
+            const atTriggerEdge = this._isPointerAtTriggerEdge();
+            this._barHovered = (!this._currentHidden && (appsH || sysH)) || (!this._currentHidden && atTriggerEdge);
+            this._triggerHovered = Boolean(this._trigger?.visible && this._trigger?.hover) && atTriggerEdge;
 
-            if (this._barHovered || this._triggerHovered || (!this._currentHidden && this._isPointerInRevealBand())) {
+            if (this._barHovered || this._triggerHovered || (!this._currentHidden && this._isPointerInRevealBand()) || (!this._currentHidden && atTriggerEdge)) {
                 this._cancelLeaveGrace();
                 this._evaluate();
             } else if (!this._currentHidden) {
@@ -526,10 +527,17 @@ export class IntellihideController {
             this._appIcons?.hasOpenMenus?.() ||
             this._windowPreviews?.isOpen
         );
+        const appsH = Boolean(this._barContainer?.appsIslandActor?.hover);
+        const sysH = Boolean(this._barContainer?.systemIslandActor?.hover);
+        const atTriggerEdge = !inFullscreen && this._isPointerAtTriggerEdge();
+        this._barHovered = (!this._currentHidden && (appsH || sysH)) || (!this._currentHidden && atTriggerEdge);
+        this._triggerHovered = Boolean(this._trigger?.visible && this._trigger?.hover) && atTriggerEdge;
+
         const pointerInBand = visMode !== 'always' && !inFullscreen && (
             this._barHovered ||
             this._triggerHovered ||
-            (!this._currentHidden && this._isPointerInRevealBand())
+            (!this._currentHidden && this._isPointerInRevealBand()) ||
+            (!this._currentHidden && atTriggerEdge)
         );
         const nowUs = GLib.get_monotonic_time();
         const inRevealHold = !inFullscreen && !this._currentHidden && (nowUs < this._revealedUntilUs);
