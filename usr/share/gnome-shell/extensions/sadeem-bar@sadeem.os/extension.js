@@ -79,12 +79,14 @@ export default class SadeemBarExtension extends Extension {
                 continue;
 
             let secIntellihide = null;
+            let secBar = null;
             const secPreview = new WindowPreviewPopup({
                 settings: this._settings,
                 onStateChanged: (isOpen) => secIntellihide?.onMenuStateChanged?.(isOpen),
+                getBarActor: () => secBar?.chromeActor || null,
             });
             let secApps = null;
-            const secBar = new BarContainer(
+            secBar = new BarContainer(
                 this._settings,
                 () => secApps?.syncIconGeometries?.(),
                 { monitorIndex: i, isPrimary: false },
@@ -161,6 +163,7 @@ export default class SadeemBarExtension extends Extension {
         this._windowPreviews = new WindowPreviewPopup({
             settings: this._settings,
             onStateChanged: (isOpen) => this._intellihide?.onMenuStateChanged?.(isOpen),
+            getBarActor: () => this._barContainer?.chromeActor || null,
         });
         this._appIcons = new AppIconsBar(
             this._settings,
@@ -269,9 +272,16 @@ export default class SadeemBarExtension extends Extension {
         connectKey('show-trash', () => this._forEachBar((b) => b.appIcons?.updateUtilities()));
         connectKey('show-desktop', () => this._forEachBar((b) => b.appIcons?.updateUtilities()));
 
-        // Phase 2 & 3 live bindings: Intellihide, Dynamic Opacity, Previews & Multi-Monitor
+        // Phase 2 & 3 live bindings: Intellihide, Corner Peek, Dynamic Opacity, Previews & Multi-Monitor
         connectKey('visibility-mode', () => {
             this._forEachBar((b) => b.intellihide?.update(true));
+        });
+        connectKey('hide-corner-mode', () => {
+            const mode = this._settings.get_string('hide-corner-mode');
+            this._forEachBar((b) => {
+                b.barContainer?.setHideCornerMode?.(mode);
+                b.intellihide?.update(true);
+            });
         });
         connectKey('dynamic-opacity', () => {
             this._forEachBar((b) => {

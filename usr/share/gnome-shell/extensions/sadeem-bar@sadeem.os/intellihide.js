@@ -278,8 +278,24 @@ export class IntellihideController {
             const effPos = computeEffectivePosition(layoutMode, this._settings.get_string('position'));
             const trigY = effPos === 'top' ? curMon.y : curMon.y + curMon.height - 3;
 
-            this._trigger.set_position(curMon.x, trigY);
-            this._trigger.set_size(curMon.width, 3);
+            let trigX = curMon.x;
+            let trigW = curMon.width;
+            const cornerRect = this._barContainer?.getCornerPeekScreenRect?.();
+            if (cornerRect && cornerRect.width > 0) {
+                const midMonX = curMon.x + (curMon.width / 2);
+                if (cornerRect.x <= midMonX) {
+                    const rightBound = Math.min(curMon.x + curMon.width, Math.round(cornerRect.x + cornerRect.width + 4));
+                    trigX = rightBound;
+                    trigW = Math.max(1, (curMon.x + curMon.width) - rightBound);
+                } else {
+                    const leftBound = Math.max(curMon.x, Math.round(cornerRect.x - 4));
+                    trigX = curMon.x;
+                    trigW = Math.max(1, leftBound - curMon.x);
+                }
+            }
+
+            this._trigger.set_position(trigX, trigY);
+            this._trigger.set_size(trigW, 3);
             this._trigger.visible = true;
         };
 
@@ -503,6 +519,7 @@ export class IntellihideController {
 
         const mon = this._getMonitor();
         const inFullscreen = Boolean(mon?.inFullscreen);
+        this._barContainer?.setFullscreen?.(inFullscreen);
         const overviewOpen = Boolean(Main.overview?.visible);
         const menuOpen = Boolean(
             this._panelManager?.hasOpenMenus?.() ||

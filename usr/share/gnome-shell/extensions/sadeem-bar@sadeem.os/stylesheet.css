@@ -541,3 +541,20 @@
 .sadeem-bar-preview-popup-light .sadeem-bar-preview-min-badge {
     background-color: rgba(0, 0, 0, 0.09);
 }
+
+/* ---------------- v1.1.0: Window Aero Peek & Corner Peek Capsule ---------------- */
+.sadeem-bar-peek-dim {
+    background-color: rgba(0, 0, 0, 0.34);
+}
+
+.sadeem-bar-peek-frame {
+    background-color: transparent;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.sadeem-bar-peek-frame-light {
+    border: 2px solid rgba(15, 23, 42, 0.24);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}

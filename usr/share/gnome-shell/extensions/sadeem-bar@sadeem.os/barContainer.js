@@ -7,6 +7,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {
     computeBarGeometrySpecs,
+    computeCornerPeekTranslationX,
     computeCornerRadius,
     computeEdgeMargin,
     computeEffectiveOpacity,
@@ -18,6 +19,7 @@ import {
 
 export {
     computeBarGeometrySpecs,
+    computeCornerPeekTranslationX,
     computeCornerRadius,
     computeEdgeMargin,
     computeEffectiveOpacity,
@@ -43,6 +45,9 @@ export class BarContainer {
         this._regionsIdleId = 0;
         this._startHiddenWithAnchor = false;
         this._visibilityMode = this._settings?.get_string?.('visibility-mode') || 'always';
+        this._hideCornerMode = this._settings?.get_string?.('hide-corner-mode') || 'none';
+        this._inFullscreen = false;
+        this._activeCornerPeekMode = 'none';
         this._isBarHidden = false;
         this._isWindowNear = false;
         this._unredirectInhibited = false;
@@ -270,6 +275,16 @@ export class BarContainer {
             const dirId = global.stage.connect('notify::text-direction', () => this.updateLayout());
             this._signals.push({ obj: global.stage, id: dirId });
         }
+        const rowWidthId = this._rootRow.connect('notify::width', () => {
+            if (!this._isAlive() || !this._isBarHidden || this._activeCornerPeekMode === 'none')
+                return;
+            if (this._systemIsland.has_transitions?.())
+                return;
+            const targetTx = this._computeCornerPeekTargetTx();
+            if (Math.abs((this._systemIsland.translation_x || 0) - targetTx) > 1)
+                this._systemIsland.translation_x = targetTx;
+        });
+        this._signals.push({ obj: this._rootRow, id: rowWidthId });
         // Switch workspaces when scrolling over empty bar area or apps island (system island untouched for volume scroll)
         for (const scrollActor of [this._panelSpacer, this._appsIsland]) {
             const scId = scrollActor.connect('scroll-event', (_a, event) => this._onBarScroll(event));
@@ -312,9 +327,18 @@ export class BarContainer {
         return children.some((c) => c && !c.is_destroyed?.() && c.visible !== false);
     }
 
+    _isClockCornerPeekActive() {
+        return this._isBarHidden && this._activeCornerPeekMode === 'clock';
+    }
+
     _syncSystemSeparators() {
         if (!this._isAlive())
             return;
+        if (this._isClockCornerPeekActive()) {
+            this._sysSep1.visible = false;
+            this._sysSep2.visible = false;
+            return;
+        }
         const hasTray = this._hasVisibleChildren(this._trayExtBox);
         const hasDate = this._hasVisibleChildren(this._dateSlot);
         const hasQs = this._hasVisibleChildren(this._quickSettingsSlot);
@@ -385,7 +409,7 @@ export class BarContainer {
             ? `rgba(30, 30, 34, ${alpha})`
             : `rgba(247, 247, 250, ${alpha})`;
 
-        if (c.layoutMode === 'panel') {
+        if (c.layoutMode === 'panel' && this._activeCornerPeekMode === 'none') {
             this._appsIsland.set_style(
                 `background-color: transparent; border: none; box-shadow: none; padding: 0; border-radius: 0px; ${c.appsSpacingCss}`
             );
@@ -400,6 +424,24 @@ export class BarContainer {
                 `color: ${c.textColor}; ` +
                 `height: ${c.barHeight}px; ` +
                 `padding: 0 ${c.islandHPad}px;`
+            );
+        } else if (c.layoutMode === 'panel' && this._activeCornerPeekMode !== 'none') {
+            this._rootRow.set_style(
+                `background-color: transparent; border: none; box-shadow: none; ` +
+                `${c.panelMaxWidthCss}` +
+                `height: ${c.barHeight}px; padding: 0 ${c.islandHPad}px;`
+            );
+            this._appsIsland.set_style(
+                `background-color: transparent; border: none; box-shadow: none; padding: 0; border-radius: 0px; ${c.appsSpacingCss}`
+            );
+            const cornerBorderCss = c.cornerIslandBorderCss || c.surfaceBorderCss;
+            this._systemIsland.set_style(
+                `background-color: ${bgColor}; ` +
+                `${cornerBorderCss} ` +
+                `${c.shadowCss} ` +
+                `color: ${c.textColor}; ` +
+                `height: ${c.barHeight}px; ` +
+                `padding: 0 8px;`
             );
         } else {
             this._rootRow.set_style(
@@ -468,6 +510,15 @@ export class BarContainer {
             borderColor,
             barHeight,
         );
+        const cornerIslandRadius = computeCornerRadius(cornerPreset, cornerCustom, 'islands', barHeight);
+        const cornerIslandBorderCss = computeSurfaceBorderCss(
+            'islands',
+            position,
+            floating,
+            cornerIslandRadius,
+            borderColor,
+            barHeight,
+        );
 
         const mon = this._getMonitor();
         const maxRowWidth = mon ? Math.max(320, mon.width - 16) : 1920;
@@ -489,6 +540,7 @@ export class BarContainer {
             textColor,
             shadowCss,
             surfaceBorderCss,
+            cornerIslandBorderCss,
             barHeight,
             islandHPad,
             maxRowWidth,
@@ -621,6 +673,117 @@ export class BarContainer {
         }
     }
 
+    _getEffectiveHideCornerMode() {
+        if (this._inFullscreen || !this._isPrimary || this._visibilityMode === 'always')
+            return 'none';
+        const layoutMode = this._settings.get_string('layout-mode');
+        if (layoutMode === 'dock' || !this._systemIsland?.visible)
+            return 'none';
+        if (this._hideCornerMode === 'system-island')
+            return 'system-island';
+        if (this._hideCornerMode === 'clock' && this._hasVisibleChildren(this._dateSlot))
+            return 'clock';
+        return 'none';
+    }
+
+    _computeCornerPeekTargetTx() {
+        const mon = this._getMonitor();
+        if (!mon)
+            return 0;
+        const layoutMode = this._settings.get_string('layout-mode');
+        if (layoutMode === 'panel' || layoutMode === 'dock')
+            return 0;
+        const floating = this._settings.get_boolean('floating');
+        const floatingMargin = this._settings.get_int('floating-margin');
+        const edgeGap = floating ? Math.max(0, Math.min(24, Math.round(floatingMargin || 0))) : 0;
+        const isRtl = (this._chrome?.get_text_direction?.() === Clutter.TextDirection.RTL) ||
+            (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL);
+
+        let appsW = 0;
+        try {
+            if (this._appsIsland?.visible) {
+                const [, prefW] = this._appsIsland.get_preferred_width(-1);
+                if (Number.isFinite(prefW) && prefW > 0)
+                    appsW = prefW;
+            }
+        } catch (_e) {}
+
+        let sysW = 0;
+        try {
+            if (this._systemIsland?.visible) {
+                const [, prefW] = this._systemIsland.get_preferred_width(-1);
+                if (Number.isFinite(prefW) && prefW > 0)
+                    sysW = prefW;
+            }
+        } catch (_e) {}
+
+        const hasApps = this._appsIsland?.visible && appsW > 0;
+        const rowWidth = Math.min(mon.width, Math.round(appsW + (hasApps ? 12 : 0) + sysW));
+        return computeCornerPeekTranslationX({
+            layoutMode,
+            isRtl,
+            monWidth: mon.width,
+            rowWidth,
+            edgeGap,
+        });
+    }
+
+    getCornerPeekScreenRect() {
+        if (!this._isAlive() || !this._isBarHidden || this._inFullscreen || this._activeCornerPeekMode === 'none')
+            return null;
+        if (!this._systemIsland?.visible)
+            return null;
+        const mon = this._getMonitor();
+        if (!mon)
+            return null;
+        const layoutMode = this._settings.get_string('layout-mode');
+        const position = computeEffectivePosition(layoutMode, this._settings.get_string('position'));
+        const floating = this._settings.get_boolean('floating');
+        const floatingMargin = this._settings.get_int('floating-margin');
+        const edgeGap = floating ? Math.max(0, Math.min(24, Math.round(floatingMargin || 0))) : 0;
+        const isRtl = (this._chrome?.get_text_direction?.() === Clutter.TextDirection.RTL) ||
+            (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL);
+
+        let sysW = 0;
+        try {
+            const [, prefW] = this._systemIsland.get_preferred_width(-1);
+            if (Number.isFinite(prefW) && prefW > 0)
+                sysW = Math.round(prefW);
+        } catch (_e) {}
+        if (sysW <= 0)
+            sysW = Math.round(this._systemIsland.width || 0);
+        if (sysW <= 0)
+            return null;
+
+        const barH = Math.max(44, this._cachedStyleCtx?.barHeight || 54);
+        const outerH = Math.max(barH, this._outerHeight || 56);
+        const y = position === 'top' ? mon.y : (mon.y + mon.height - outerH);
+        const x = isRtl ? (mon.x + edgeGap) : (mon.x + mon.width - edgeGap - sysW);
+        return { x, y, width: sysW, height: outerH };
+    }
+
+    setHideCornerMode(mode) {
+        if (!this._isAlive())
+            return;
+        const nextMode = ['none', 'clock', 'system-island'].includes(mode) ? mode : 'none';
+        if (nextMode === this._hideCornerMode)
+            return;
+        this._hideCornerMode = nextMode;
+        if (this._isBarHidden)
+            this.setHiddenState(true, true);
+    }
+
+    setFullscreen(inFullscreen) {
+        if (!this._isAlive())
+            return;
+        const nextFs = Boolean(inFullscreen);
+        if (nextFs === this._inFullscreen)
+            return;
+        this._inFullscreen = nextFs;
+        if (this._isBarHidden)
+            this.setHiddenState(true, true);
+    }
+
     setVisibilityMode(visMode) {
         if (!this._isAlive())
             return;
@@ -635,10 +798,24 @@ export class BarContainer {
 
         if (wantsStruts) {
             this._isBarHidden = false;
+            this._activeCornerPeekMode = 'none';
             this._rootRow.remove_all_transitions?.();
+            this._appsIsland.remove_all_transitions?.();
+            this._systemIsland.remove_all_transitions?.();
+            this._chrome.clip_to_allocation = false;
+            this._panelSpacer.reactive = true;
+            this._appsIsland.reactive = true;
+            this._trayExtBox.visible = true;
+            this._quickSettingsSlot.visible = true;
+            this._syncSystemSeparators();
             this._rootRow.visible = true;
             this._rootRow.translation_y = 0;
             this._rootRow.opacity = 255;
+            this._appsIsland.translation_y = 0;
+            this._appsIsland.opacity = 255;
+            this._systemIsland.translation_x = 0;
+            this._systemIsland.opacity = 255;
+            this._applySurfaceStylesOnly();
             this._setUnredirectInhibited(false);
         } else if (!this._isBarHidden) {
             this._setUnredirectInhibited(true);
@@ -649,8 +826,11 @@ export class BarContainer {
         if (!this._isAlive())
             return;
         const nextHidden = Boolean(hidden) && this._visibilityMode !== 'always';
-        if (nextHidden === this._isBarHidden && !immediate)
+        const targetCornerMode = nextHidden ? this._getEffectiveHideCornerMode() : 'none';
+        if (nextHidden === this._isBarHidden && targetCornerMode === this._activeCornerPeekMode && !immediate)
             return;
+
+        const wasCornerPeek = this._activeCornerPeekMode !== 'none';
         this._isBarHidden = nextHidden;
 
         const layoutMode = this._settings.get_string('layout-mode');
@@ -659,8 +839,24 @@ export class BarContainer {
         const targetY = position === 'top' ? -slideDist : slideDist;
 
         this._rootRow.remove_all_transitions?.();
-        if (nextHidden) {
+        this._appsIsland.remove_all_transitions?.();
+        this._systemIsland.remove_all_transitions?.();
+
+        if (nextHidden && targetCornerMode === 'none') {
+            this._activeCornerPeekMode = 'none';
+            this._trayExtBox.visible = true;
+            this._quickSettingsSlot.visible = true;
+            this._syncSystemSeparators();
+            this._panelSpacer.reactive = true;
+            this._appsIsland.reactive = true;
+            this._appsIsland.translation_y = 0;
+            this._appsIsland.opacity = 255;
+            this._systemIsland.translation_x = 0;
+            this._systemIsland.opacity = 255;
+            this._applySurfaceStylesOnly();
+
             if (immediate) {
+                this._chrome.clip_to_allocation = false;
                 this._rootRow.translation_y = targetY;
                 this._rootRow.opacity = 0;
                 this._rootRow.visible = false;
@@ -675,16 +871,97 @@ export class BarContainer {
                 onComplete: () => {
                     if (!this._isAlive())
                         return;
-                    if (this._isBarHidden) {
+                    if (this._isBarHidden && this._activeCornerPeekMode === 'none') {
+                        this._chrome.clip_to_allocation = false;
                         this._rootRow.visible = false;
                         this._setUnredirectInhibited(false);
                     }
                 },
             });
-        } else {
-            if (this._visibilityMode !== 'always' && !this._isBarHidden)
-                this._setUnredirectInhibited(true);
+        } else if (nextHidden && targetCornerMode !== 'none') {
+            this._activeCornerPeekMode = targetCornerMode;
             this._rootRow.visible = true;
+            this._rootRow.translation_y = 0;
+            this._rootRow.opacity = 255;
+            this._setUnredirectInhibited(true);
+            this._chrome.clip_to_allocation = true;
+            this._panelSpacer.reactive = false;
+            this._appsIsland.reactive = false;
+
+            const showFullSys = targetCornerMode === 'system-island';
+            this._trayExtBox.visible = showFullSys;
+            this._quickSettingsSlot.visible = showFullSys;
+            this._syncSystemSeparators();
+            this._applySurfaceStylesOnly();
+
+            const targetTx = this._computeCornerPeekTargetTx();
+            this._systemIsland.opacity = 255;
+            if (immediate) {
+                this._appsIsland.translation_y = targetY;
+                this._appsIsland.opacity = 0;
+                this._systemIsland.translation_x = targetTx;
+                return;
+            }
+            this._appsIsland.ease({
+                translation_y: targetY,
+                opacity: 0,
+                duration: 180,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+            this._systemIsland.ease({
+                translation_x: targetTx,
+                duration: 180,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        } else {
+            this._activeCornerPeekMode = 'none';
+            if (this._visibilityMode !== 'always')
+                this._setUnredirectInhibited(true);
+            this._panelSpacer.reactive = true;
+            this._appsIsland.reactive = true;
+            this._trayExtBox.visible = true;
+            this._quickSettingsSlot.visible = true;
+            this._syncSystemSeparators();
+            this._applySurfaceStylesOnly();
+            this._rootRow.visible = true;
+
+            if (wasCornerPeek) {
+                this._rootRow.translation_y = 0;
+                this._rootRow.opacity = 255;
+                if (immediate) {
+                    this._appsIsland.translation_y = 0;
+                    this._appsIsland.opacity = 255;
+                    this._systemIsland.translation_x = 0;
+                    this._chrome.clip_to_allocation = false;
+                    this._chrome?.queue_redraw?.();
+                    return;
+                }
+                this._appsIsland.ease({
+                    translation_y: 0,
+                    opacity: 255,
+                    duration: 180,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+                this._systemIsland.ease({
+                    translation_x: 0,
+                    duration: 180,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    onComplete: () => {
+                        if (!this._isAlive())
+                            return;
+                        if (!this._isBarHidden) {
+                            this._chrome.clip_to_allocation = false;
+                            this._chrome?.queue_redraw?.();
+                        }
+                    },
+                });
+                return;
+            }
+
+            this._chrome.clip_to_allocation = false;
+            this._appsIsland.translation_y = 0;
+            this._appsIsland.opacity = 255;
+            this._systemIsland.translation_x = 0;
             if (immediate) {
                 this._rootRow.translation_y = 0;
                 this._rootRow.opacity = 255;
@@ -764,6 +1041,8 @@ export class BarContainer {
 
     updateVisualStyle() {
         this._applyVisualStyle();
+        if (this._isBarHidden)
+            this.setHiddenState(true, true);
     }
 
     updateLayout() {
@@ -814,6 +1093,8 @@ export class BarContainer {
         }
 
         this._applyVisualStyle();
+        if (this._isBarHidden)
+            this.setHiddenState(true, true);
     }
 
     destroy() {

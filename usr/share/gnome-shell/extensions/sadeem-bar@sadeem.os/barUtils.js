@@ -182,6 +182,22 @@ export function computeSurfaceBorderCss(layoutMode, position, floating, radiusPx
     );
 }
 
+export function computeCornerPeekTranslationX({
+    layoutMode = 'islands',
+    isRtl = false,
+    monWidth = 1920,
+    rowWidth = 800,
+    edgeGap = 8,
+} = {}) {
+    if (layoutMode === 'panel' || layoutMode === 'dock')
+        return 0;
+    const mW = Math.max(1, Math.round(Number(monWidth) || 0));
+    const rW = Math.max(0, Math.min(mW, Math.round(Number(rowWidth) || 0)));
+    const gap = Math.max(0, Math.round(Number(edgeGap) || 0));
+    const shift = Math.max(0, Math.round((mW - rW) / 2 - gap));
+    return isRtl ? -shift : shift;
+}
+
 export function computeIndicatorSpecs(style, windowCount, isFocused) {
     const count = Math.max(0, Math.min(4, Math.round(Number(windowCount) || 0)));
     if (count <= 0)

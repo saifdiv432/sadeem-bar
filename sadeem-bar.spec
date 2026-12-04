@@ -1,5 +1,5 @@
 Name:           sadeem-bar
-Version:        %{?pkg_version}%{!?pkg_version:1.0.5}
+Version:        %{?pkg_version}%{!?pkg_version:1.1.0}
 Release:        1
 Summary:        Sadeem Bar — Native GNOME Shell Archipelago / Panel / Dock Extension
 License:        GPL-3.0-or-later
@@ -51,6 +51,10 @@ install -D -m 0644 usr/share/glib-2.0/schemas/org.sadeem.bar.gschema.xml \
 %{_datadir}/glib-2.0/schemas/org.sadeem.bar.gschema.xml
 
 %changelog
+* Fri Dec 04 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.1.0-1
+- Add live Window Aero Peek on 180ms preview card hover (Clutter.Clone above normal windows and below popup & Sadeem Bar, non-activating) with clean leave/close/unmanaged teardown
+- Add hide-corner-mode GSettings key ('none', 'clock', 'system-island') for autohide/dodge corner peek in RTL/LTR with fullscreen respect and zero affectsStruts or _barHovered churn
+
 * Wed Dec 02 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.5-1
 - Trigger intellihide reveal before positioning open panel menus and re-anchor after slide-in
 - Prevent GLib.idle_add leak after AppIconsBar destroy by clearing context menus first and guarding destroyed state

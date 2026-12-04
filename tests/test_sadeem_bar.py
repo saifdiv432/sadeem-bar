@@ -127,6 +127,10 @@ class TestSadeemBar(unittest.TestCase):
             self.assertFalse(gs.get_boolean("isolate-workspaces"))
             self.assertEqual(gs.get_string("multi-monitor-mode"), "primary")
             self.assertFalse(gs.get_boolean("isolate-monitors"))
+            self.assertEqual(gs.get_string("hide-corner-mode"), "none")
+            for mode in ("none", "clock", "system-island"):
+                self.assertTrue(gs.set_string("hide-corner-mode", mode))
+                self.assertEqual(gs.get_string("hide-corner-mode"), mode)
 
     def test_js_esm_syntax_lifecycle_and_live_bar_utils(self):
         has_gjs = shutil.which("gjs") is not None
@@ -438,6 +442,7 @@ class TestSadeemBar(unittest.TestCase):
             test_js = f"""
 import {{
     computeBarGeometrySpecs,
+    computeCornerPeekTranslationX,
     computeCornerRadius,
     computeEdgeMargin,
     computeEffectiveOpacity,
@@ -546,6 +551,12 @@ assert(resolveMiddleClickAction('new-window', 0) === 'new-window', 'middle click
 assert(resolveMiddleClickAction('close', 2) === 'close', 'middle click close with windows');
 assert(resolveMiddleClickAction('close', 0) === 'none', 'middle click close without windows is none');
 assert(resolveMiddleClickAction('none', 2) === 'none', 'middle click none');
+
+// v1.1.0 corner peek translation helper
+assert(computeCornerPeekTranslationX({{ layoutMode: 'islands', isRtl: false, monWidth: 1920, rowWidth: 720, edgeGap: 8 }}) === 592, 'LTR islands corner translation');
+assert(computeCornerPeekTranslationX({{ layoutMode: 'islands', isRtl: true, monWidth: 1920, rowWidth: 720, edgeGap: 8 }}) === -592, 'RTL islands corner translation');
+assert(computeCornerPeekTranslationX({{ layoutMode: 'panel', isRtl: true, monWidth: 1920, rowWidth: 1904, edgeGap: 8 }}) === 0, 'panel corner translation must stay 0');
+assert(computeCornerPeekTranslationX({{ layoutMode: 'dock', isRtl: false, monWidth: 1920, rowWidth: 400, edgeGap: 8 }}) === 0, 'dock corner translation must stay 0');
 print('BAR_UTILS_GJS_OK');
 """
             with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
@@ -695,6 +706,51 @@ print('BAR_UTILS_GJS_OK');
         for line in changelog.splitlines():
             if re.match(r"^[-*]\s+(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+", line):
                 self.assertTrue(line.startswith("* "), f"Invalid %changelog header prefix: {line}")
+
+    def test_v110_aero_peek_and_corner_peek_mode(self):
+        with open(os.path.join(EXT_DIR, "extension.js"), "r", encoding="utf-8") as f:
+            ext_src = f.read()
+        with open(os.path.join(EXT_DIR, "barContainer.js"), "r", encoding="utf-8") as f:
+            bc_src = f.read()
+        with open(os.path.join(EXT_DIR, "windowPreviews.js"), "r", encoding="utf-8") as f:
+            wp_src = f.read()
+        with open(os.path.join(EXT_DIR, "intellihide.js"), "r", encoding="utf-8") as f:
+            ih_src = f.read()
+
+        # 1. Aero Peek in windowPreviews.js: ~180ms hover Clutter.Clone above windows and below popup & bar
+        self.assertIn("_scheduleAeroPeek", wp_src)
+        self.assertIn("_showAeroPeek", wp_src)
+        self.assertIn("_clearAeroPeek", wp_src)
+        self.assertIn("_cancelAeroPeek", wp_src)
+        self.assertIn("GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180", wp_src)
+        self.assertIn("sadeemBarAeroPeekOverlay", wp_src)
+        self.assertIn("sadeem-bar-peek-dim", wp_src)
+        self.assertIn("set_child_above_sibling(this._peekOverlay, global.window_group)", wp_src)
+        self.assertIn("set_child_below_sibling(this._peekOverlay, barActor)", wp_src)
+        self.assertIn("set_child_below_sibling(this._peekOverlay, this._popup)", wp_src)
+        # Ensure hover peek never activates or restacks the underlying MetaWindow
+        peek_fn = wp_src.split("_showAeroPeek(win)", 1)[1].split("_scheduleAeroPeek(card, win)", 1)[0]
+        self.assertNotIn("activateWindow", peek_fn)
+        self.assertNotIn(".raise(", peek_fn)
+        # Ensure all cleanup paths call _cancelAeroPeek
+        for hook in ("_removeWindowAndRefresh", "_closeWindowAndUpdate", "_animateHide", "hideImmediate"):
+            self.assertIn("_cancelAeroPeek", wp_src.split(f"    {hook}(", 1)[1][:220])
+        self.assertIn("this._peekOverlay.destroy()", wp_src)
+
+        # 2. Corner-peek mode in barContainer.js, intellihide.js, and extension.js
+        self.assertIn("connectKey('hide-corner-mode'", ext_src)
+        self.assertIn("setHideCornerMode", bc_src)
+        self.assertIn("setFullscreen", bc_src)
+        self.assertIn("getCornerPeekScreenRect", bc_src)
+        self.assertIn("computeCornerPeekTranslationX", bc_src)
+        self.assertIn("if (this._inFullscreen || !this._isPrimary || this._visibilityMode === 'always')", bc_src)
+        # setHiddenState must never churn affectsStruts
+        hidden_fn = bc_src.split("setHiddenState(hidden, immediate = false)", 1)[1].split("setWindowNear", 1)[0]
+        self.assertNotIn("affectsStruts", hidden_fn)
+        # Intellihide preserves _barHovered guard and fullscreen propagation
+        self.assertIn("!this._currentHidden && (appsH || sysH)", ih_src)
+        self.assertIn("this._barContainer?.setFullscreen?.(inFullscreen)", ih_src)
+        self.assertIn("getCornerPeekScreenRect", ih_src)
 
     def test_spec_and_license(self):
         with open(os.path.join(REPO_ROOT, "sadeem-bar.spec"), "r", encoding="utf-8") as f:

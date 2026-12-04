@@ -19,13 +19,22 @@ function isArabicUi() {
 }
 
 export class WindowPreviewPopup {
-    constructor({ settings, onStateChanged = null } = {}) {
+    constructor({ settings, onStateChanged = null, getBarActor = null } = {}) {
         this._settings = settings || null;
         this._onStateChanged = onStateChanged;
+        this._getBarActor = getBarActor;
         this._signals = [];
         this._winSignals = [];
         this._showTimerId = 0;
         this._hideTimerId = 0;
+        this._peekTimerId = 0;
+        this._peekWin = null;
+        this._peekWinActor = null;
+        this._peekActorDestroyId = 0;
+        this._peekOverlay = null;
+        this._peekDim = null;
+        this._peekFrame = null;
+        this._peekClone = null;
         this._isOpen = false;
         this._activeBtn = null;
         this._currentApp = null;
@@ -68,6 +77,15 @@ export class WindowPreviewPopup {
             visible: false,
         });
         this._popup.add_child(this._scrollView);
+
+        this._peekOverlay = new St.Widget({
+            name: 'sadeemBarAeroPeekOverlay',
+            reactive: false,
+            can_focus: false,
+            visible: false,
+            opacity: 0,
+        });
+        Main.uiGroup?.add_child(this._peekOverlay);
 
         Main.uiGroup?.add_child(this._popup);
         this._bindSignals();
@@ -174,6 +192,154 @@ export class WindowPreviewPopup {
         }
     }
 
+    _cancelPeekTimer() {
+        if (this._peekTimerId) {
+            try {
+                GLib.source_remove(this._peekTimerId);
+            } catch (_e) {}
+            this._peekTimerId = 0;
+        }
+    }
+
+    _clearAeroPeek() {
+        this._peekWin = null;
+        if (this._peekActorDestroyId && this._peekWinActor && !this._peekWinActor.is_destroyed?.()) {
+            try {
+                this._peekWinActor.disconnect(this._peekActorDestroyId);
+            } catch (_e) {}
+        }
+        this._peekActorDestroyId = 0;
+        this._peekWinActor = null;
+
+        for (const actorRef of ['_peekClone', '_peekFrame', '_peekDim']) {
+            const actor = this[actorRef];
+            this[actorRef] = null;
+            if (actor && !actor.is_destroyed?.()) {
+                try {
+                    actor.remove_all_transitions?.();
+                    actor.destroy();
+                } catch (_e) {}
+            }
+        }
+        if (this._peekOverlay && !this._peekOverlay.is_destroyed?.()) {
+            try {
+                this._peekOverlay.remove_all_transitions?.();
+                this._peekOverlay.destroy_all_children?.();
+                this._peekOverlay.opacity = 0;
+                this._peekOverlay.hide();
+            } catch (_e) {}
+        }
+    }
+
+    _cancelAeroPeek(win = null) {
+        this._cancelPeekTimer();
+        if (!win || this._peekWin === win)
+            this._clearAeroPeek();
+    }
+
+    _showAeroPeek(win) {
+        if (this._destroyed || !this._isOpen || !this._peekOverlay || this._peekOverlay.is_destroyed?.() || !win || win.minimized)
+            return;
+        const winActor = win.get_compositor_private?.();
+        const rect = win.get_frame_rect?.();
+        if (!winActor || winActor.is_destroyed?.() || !rect || rect.width <= 0 || rect.height <= 0)
+            return;
+
+        this._clearAeroPeek();
+        this._peekWin = win;
+        this._peekWinActor = winActor;
+        try {
+            if (typeof winActor.connect === 'function') {
+                this._peekActorDestroyId = winActor.connect('destroy', () => {
+                    this._peekActorDestroyId = 0;
+                    this._peekWinActor = null;
+                    this._clearAeroPeek();
+                });
+            }
+        } catch (_e) {}
+
+        const mon = this._getMonitor(this._monitorIndex);
+        const dimX = mon ? mon.x : 0;
+        const dimY = mon ? mon.y : 0;
+        const dimW = mon ? mon.width : (global.stage?.width || 1920);
+        const dimH = mon ? mon.height : (global.stage?.height || 1080);
+
+        this._peekOverlay.set_position(0, 0);
+        this._peekOverlay.set_size(dimX + dimW, dimY + dimH);
+
+        this._peekDim = new St.Widget({
+            style_class: 'sadeem-bar-peek-dim',
+            reactive: false,
+            can_focus: false,
+        });
+        this._peekDim.set_position(dimX, dimY);
+        this._peekDim.set_size(dimW, dimH);
+        this._peekOverlay.add_child(this._peekDim);
+
+        this._peekFrame = new St.Widget({
+            style_class: this._isDarkMode()
+                ? 'sadeem-bar-peek-frame'
+                : 'sadeem-bar-peek-frame sadeem-bar-peek-frame-light',
+            reactive: false,
+            can_focus: false,
+        });
+        this._peekFrame.set_position(Math.round(rect.x - 1), Math.round(rect.y - 1));
+        this._peekFrame.set_size(Math.round(rect.width + 2), Math.round(rect.height + 2));
+        this._peekOverlay.add_child(this._peekFrame);
+
+        const cloneX = Number.isFinite(winActor.x) ? Math.round(winActor.x) : Math.round(rect.x);
+        const cloneY = Number.isFinite(winActor.y) ? Math.round(winActor.y) : Math.round(rect.y);
+        const cloneW = winActor.width > 0 ? Math.round(winActor.width) : Math.round(rect.width);
+        const cloneH = winActor.height > 0 ? Math.round(winActor.height) : Math.round(rect.height);
+
+        this._peekClone = new Clutter.Clone({
+            source: winActor,
+            reactive: false,
+            width: cloneW,
+            height: cloneH,
+        });
+        this._peekClone.set_position(cloneX, cloneY);
+        this._peekOverlay.add_child(this._peekClone);
+
+        // Place Aero Peek overlay above normal windows and strictly below Sadeem Bar & this._popup
+        const uiGroup = Main.uiGroup;
+        if (uiGroup && this._peekOverlay.get_parent?.() === uiGroup) {
+            try {
+                if (global.window_group && global.window_group.get_parent?.() === uiGroup)
+                    uiGroup.set_child_above_sibling(this._peekOverlay, global.window_group);
+                const barActor = typeof this._getBarActor === 'function' ? this._getBarActor() : null;
+                if (barActor && !barActor.is_destroyed?.() && barActor.get_parent?.() === uiGroup)
+                    uiGroup.set_child_below_sibling(this._peekOverlay, barActor);
+                if (this._popup && !this._popup.is_destroyed?.() && this._popup.get_parent?.() === uiGroup)
+                    uiGroup.set_child_below_sibling(this._peekOverlay, this._popup);
+            } catch (_e) {}
+        }
+
+        this._peekOverlay.remove_all_transitions?.();
+        this._peekOverlay.opacity = 0;
+        this._peekOverlay.show();
+        this._peekOverlay.ease({
+            opacity: 255,
+            duration: 120,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    _scheduleAeroPeek(card, win) {
+        if (this._destroyed || !this._isOpen || !card || !win || win.minimized)
+            return;
+        this._cancelPeekTimer();
+        if (this._peekWin && this._peekWin !== win)
+            this._clearAeroPeek();
+        this._peekTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
+            this._peekTimerId = 0;
+            if (this._destroyed || !this._isOpen || !card || card.is_destroyed?.() || !card.hover || !card.mapped)
+                return GLib.SOURCE_REMOVE;
+            this._showAeroPeek(win);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _notifyState(isOpen) {
         if (typeof this._onStateChanged === 'function') {
             try {
@@ -206,6 +372,8 @@ export class WindowPreviewPopup {
     }
 
     _removeWindowAndRefresh(win) {
+        if (this._peekWin === win)
+            this._cancelAeroPeek(win);
         if (this._destroyed || !this._isOpen)
             return;
         const remaining = this._windowsProvider
@@ -224,6 +392,7 @@ export class WindowPreviewPopup {
     }
 
     _closeWindowAndUpdate(win) {
+        this._cancelAeroPeek(win);
         if (this._destroyed || !win)
             return;
         try {
@@ -348,10 +517,20 @@ export class WindowPreviewPopup {
             return Boolean(src && (src === closeBtn || closeBtn.contains?.(src)));
         };
 
+        card.connect('notify::hover', () => {
+            if (this._destroyed)
+                return;
+            if (card.hover)
+                this._scheduleAeroPeek(card, win);
+            else
+                this._cancelAeroPeek(win);
+        });
+
         card.connect('button-press-event', (_c, ev) => {
             if (isFromCloseBtn(ev))
                 return Clutter.EVENT_PROPAGATE;
             if ((ev.get_button?.() || 1) === 2) {
+                this._cancelAeroPeek(win);
                 this._closeWindowAndUpdate(win);
                 return Clutter.EVENT_STOP;
             }
@@ -362,6 +541,7 @@ export class WindowPreviewPopup {
             if (isFromCloseBtn(ev))
                 return Clutter.EVENT_PROPAGATE;
             if ((ev.get_button?.() || 1) === 1) {
+                this._cancelAeroPeek();
                 try {
                     Main.activateWindow(win);
                 } catch (_e) {}
@@ -490,6 +670,7 @@ export class WindowPreviewPopup {
     }
 
     _animateHide() {
+        this._cancelAeroPeek();
         if (this._destroyed || !this._popup || this._popup.is_destroyed?.())
             return;
         this._isOpen = false;
@@ -588,6 +769,7 @@ export class WindowPreviewPopup {
     hideImmediate() {
         this._cancelShowTimer();
         this._cancelHideTimer();
+        this._cancelAeroPeek();
         this._clearWinSignals();
         const wasReportedOpen = Boolean(this._isOpen || this._popup?.visible);
         this._isOpen = false;
@@ -634,6 +816,12 @@ export class WindowPreviewPopup {
                 this._popup.destroy();
             } catch (_e) {}
             this._popup = null;
+        }
+        if (this._peekOverlay) {
+            try {
+                this._peekOverlay.destroy();
+            } catch (_e) {}
+            this._peekOverlay = null;
         }
         this._scrollView = null;
         this._cardsBox = null;
