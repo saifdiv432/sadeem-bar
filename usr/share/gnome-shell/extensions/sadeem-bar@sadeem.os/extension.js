@@ -147,7 +147,7 @@ export default class SadeemBarExtension extends Extension {
                 dash.opacity = 0;
                 dash.set_scale?.(0, 0);
                 dash.set_height?.(0);
-                Main.overview.dash.hide();
+                Main.overview.Main.overview.dash.hide();
             } catch (_e) {}
         };
         if (Main.overview?.dash) {
