@@ -145,8 +145,19 @@ export default class SadeemBarExtension extends Extension {
                 });
             } catch (_e) {}
         }
+        if (Main.layoutManager?.panelBox) {
+            try { Main.layoutManager.panelBox.hide(); } catch (_e) {}
+        }
         if (Main.layoutManager?._startingUp) {
             try {
+                if (typeof Main.overview?.runStartupAnimation === 'function') {
+                    const origRunStartup = Main.overview.runStartupAnimation.bind(Main.overview);
+                    Main.overview.runStartupAnimation = (cb) => {
+                        Main.overview.runStartupAnimation = origRunStartup;
+                        try { Main.overview?.dash?.hide(); } catch (_e) {}
+                        if (typeof cb === 'function') cb();
+                    };
+                }
                 this._startupCompleteSignalId = Main.layoutManager.connect('startup-complete', () => {
                     try {
                         if (Main.overview?.visible)
