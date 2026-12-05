@@ -893,6 +893,7 @@ export class BarContainer {
                 this._trayExtBox.visible = showFullSys;
                 this._quickSettingsSlot.visible = showFullSys;
                 this._syncSystemSeparators();
+                if (layoutMode === 'panel') this._applySurfaceStylesOnly();
                 const targetTx = this._computeCornerPeekTargetTx();
                 this._systemIsland.opacity = 255;
                 if (immediate) {
@@ -932,6 +933,7 @@ export class BarContainer {
                     this._trayExtBox.visible = false;
                     this._quickSettingsSlot.visible = false;
                     this._syncSystemSeparators();
+                    if (layoutMode === 'panel') this._applySurfaceStylesOnly();
                     GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
                         if (!this._isAlive() || !this._isBarHidden || this._activeCornerPeekMode !== 'clock')
                             return GLib.SOURCE_REMOVE;
@@ -961,6 +963,7 @@ export class BarContainer {
                     this._trayExtBox.visible = true;
                     this._quickSettingsSlot.visible = true;
                     this._syncSystemSeparators();
+                    if (layoutMode === 'panel') this._applySurfaceStylesOnly();
                     if (immediate) {
                         this._appsIsland.translation_y = 0;
                         this._appsIsland.opacity = 255;
@@ -1010,6 +1013,7 @@ export class BarContainer {
                         this._trayExtBox.visible = true;
                         this._quickSettingsSlot.visible = true;
                         this._syncSystemSeparators();
+                        if (layoutMode === 'panel') this._applySurfaceStylesOnly();
                         this._systemIsland.translation_x = 0;
                         this._systemIsland.ease({
                             opacity: 255,
@@ -1127,6 +1131,8 @@ export class BarContainer {
         const layoutMode = this._settings.get_string('layout-mode');
         const showApps = this._settings.get_boolean('show-apps-button');
         const hasStartChildren = this._startSlot.get_n_children() > 0;
+        if (layoutMode === 'panel' || layoutMode === 'dock' || !this._isBarHidden)
+            this._systemIsland.translation_x = 0;
 
         // Keep outer chrome FILL in ALL layout modes so Mutter always assigns struts across monitor width
         this._chrome.x_align = Clutter.ActorAlign.FILL;

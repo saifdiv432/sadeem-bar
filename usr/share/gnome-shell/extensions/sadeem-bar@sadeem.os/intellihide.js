@@ -570,7 +570,7 @@ export class IntellihideController {
                 this._triggerHovered = false;
             }
             this._currentHidden = shouldHide;
-            const immediateTransition = isInitialEval || inFullscreen || !this._barContainer?.chromeActor?.mapped;
+            const immediateTransition = isInitialEval || inFullscreen || !this._barContainer?.chromeActor?.mapped || (!shouldHide && Boolean(Main.panel?.menuManager?.activeMenu));
             this._barContainer?.setHiddenState?.(shouldHide, immediateTransition);
             this._syncTriggerState(isInitialEval || inFullscreen);
         } else if (inFullscreen) {
