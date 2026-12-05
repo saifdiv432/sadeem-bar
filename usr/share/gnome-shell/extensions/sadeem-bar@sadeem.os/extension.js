@@ -137,9 +137,11 @@ export default class SadeemBarExtension extends Extension {
         this._startupCompleteSignalId = 0;
         if (Main.overview?.dash) {
             try {
+                Main.overview.dash.opacity = 0;
+                Main.overview.dash.set_scale?.(0, 0);
                 Main.overview.dash.hide();
                 this._dashShowSignalId = Main.overview.dash.connect('show', () => {
-                    try { Main.overview.dash.hide(); } catch (_e) {}
+                    try { Main.overview.dash.opacity = 0; Main.overview.dash.hide(); } catch (_e) {}
                 });
             } catch (_e) {}
         }
@@ -381,6 +383,8 @@ export default class SadeemBarExtension extends Extension {
         }
         if (Main.overview?.dash) {
             try {
+                Main.overview.dash.opacity = 255;
+                Main.overview.dash.set_scale?.(1, 1);
                 Main.overview.dash.show();
             } catch (_e) {}
         }
