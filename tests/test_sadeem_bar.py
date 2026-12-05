@@ -784,5 +784,17 @@ print('BAR_UTILS_GJS_OK');
             self.assertIn("Version 3, 29 June 2007", f.read())
 
 
+
+    def test_v117_startup_dash_and_overview_suppression_guards(self):
+        from pathlib import Path
+        ext_src = (Path(__file__).resolve().parent.parent / "usr/share/gnome-shell/extensions/sadeem-bar@sadeem.os/extension.js").read_text(encoding="utf-8")
+        self.assertIn("dash.remove_all_transitions?.()", ext_src)
+        self.assertIn("dash.set_height?.(0)", ext_src)
+        self.assertIn("notify::opacity", ext_src)
+        self.assertIn("controls?._stateAdjustment?.set_value?.(0)", ext_src)
+        self.assertIn("Main.overview.dash.set_height?.(-1)", ext_src)
+        self.assertIn("_origRunStartupAnimation", ext_src)
+
+
 if __name__ == "__main__":
     unittest.main()

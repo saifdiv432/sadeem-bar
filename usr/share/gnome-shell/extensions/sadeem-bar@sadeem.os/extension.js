@@ -132,37 +132,73 @@ export default class SadeemBarExtension extends Extension {
         this._layoutSignals = [];
         this._secondaryBars = [];
 
-        // Immediately and synchronously hide default GNOME Dash & top PanelBox before building chrome
+        // Immediately and synchronously suppress default GNOME Dash, top PanelBox & startup Overview animation
         this._dashShowSignalId = 0;
+        this._dashOpacitySignalId = 0;
         this._startupCompleteSignalId = 0;
-        if (Main.overview?.dash) {
+        this._origRunStartupAnimation = null;
+        const initModeEarly = this._settings.get_string('layout-mode');
+        const suppressDash = () => {
+            const dash = Main.overview?.dash;
+            if (!dash)
+                return;
             try {
-                Main.overview.dash.opacity = 0;
-                Main.overview.dash.set_scale?.(0, 0);
+                dash.remove_all_transitions?.();
+                dash.opacity = 0;
+                dash.set_scale?.(0, 0);
+                dash.set_height?.(0);
                 Main.overview.dash.hide();
-                this._dashShowSignalId = Main.overview.dash.connect('show', () => {
-                    try { Main.overview.dash.opacity = 0; Main.overview.dash.hide(); } catch (_e) {}
+            } catch (_e) {}
+        };
+        if (Main.overview?.dash) {
+            suppressDash();
+            try {
+                this._dashShowSignalId = Main.overview.dash.connect('notify::visible', () => {
+                    if (Main.overview?.dash?.visible)
+                        suppressDash();
+                });
+                this._dashOpacitySignalId = Main.overview.dash.connect('notify::opacity', () => {
+                    if (Main.overview?.dash && Main.overview.dash.opacity !== 0)
+                        suppressDash();
                 });
             } catch (_e) {}
         }
-        if (Main.layoutManager?.panelBox) {
-            try { Main.layoutManager.panelBox.hide(); } catch (_e) {}
+        if (initModeEarly !== 'dock' && Main.layoutManager?.panelBox) {
+            try {
+                const pb = Main.layoutManager.panelBox;
+                pb.remove_all_transitions?.();
+                pb.opacity = 0;
+                pb.set_height?.(0);
+                pb.hide();
+            } catch (_e) {}
         }
         if (Main.layoutManager?._startingUp) {
             try {
                 if (typeof Main.overview?.runStartupAnimation === 'function') {
                     const origRunStartup = Main.overview.runStartupAnimation.bind(Main.overview);
+                    this._origRunStartupAnimation = origRunStartup;
                     Main.overview.runStartupAnimation = (cb) => {
                         Main.overview.runStartupAnimation = origRunStartup;
-                        try { Main.overview?.dash?.hide(); } catch (_e) {}
+                        this._origRunStartupAnimation = null;
+                        suppressDash();
                         if (typeof cb === 'function') cb();
                     };
                 }
+                if (Main.overview?.visible || Main.overview?._shown) {
+                    Main.overview._overview?.remove_all_transitions?.();
+                    Main.overview._overview?.controls?._stateAdjustment?.set_value?.(0);
+                    Main.overview.hide();
+                    suppressDash();
+                }
                 this._startupCompleteSignalId = Main.layoutManager.connect('startup-complete', () => {
                     try {
+                        if (this._startupCompleteSignalId && Main.layoutManager) {
+                            Main.layoutManager.disconnect(this._startupCompleteSignalId);
+                            this._startupCompleteSignalId = 0;
+                        }
                         if (Main.overview?.visible)
                             Main.overview.hide();
-                        Main.overview?.dash?.hide();
+                        suppressDash();
                     } catch (_e) {}
                 });
             } catch (_e) {}
@@ -384,6 +420,10 @@ export default class SadeemBarExtension extends Extension {
         this._overviewSignals = [];
         this._layoutSignals = [];
 
+        if (this._origRunStartupAnimation && Main.overview) {
+            try { Main.overview.runStartupAnimation = this._origRunStartupAnimation; } catch (_e) {}
+            this._origRunStartupAnimation = null;
+        }
         if (this._startupCompleteSignalId && Main.layoutManager) {
             try { Main.layoutManager.disconnect(this._startupCompleteSignalId); } catch (_e) {}
             this._startupCompleteSignalId = 0;
@@ -392,8 +432,13 @@ export default class SadeemBarExtension extends Extension {
             try { Main.overview.dash.disconnect(this._dashShowSignalId); } catch (_e) {}
             this._dashShowSignalId = 0;
         }
+        if (this._dashOpacitySignalId && Main.overview?.dash) {
+            try { Main.overview.dash.disconnect(this._dashOpacitySignalId); } catch (_e) {}
+            this._dashOpacitySignalId = 0;
+        }
         if (Main.overview?.dash) {
             try {
+                Main.overview.dash.set_height?.(-1);
                 Main.overview.dash.opacity = 255;
                 Main.overview.dash.set_scale?.(1, 1);
                 Main.overview.dash.show();
