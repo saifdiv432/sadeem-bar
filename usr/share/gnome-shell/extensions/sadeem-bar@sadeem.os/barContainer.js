@@ -88,6 +88,7 @@ export class BarContainer {
             style_class: 'sadeem-bar-island sadeem-bar-apps-island',
             reactive: true,
             track_hover: true,
+            x_expand: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
@@ -119,6 +120,8 @@ export class BarContainer {
             style_class: 'sadeem-bar-island sadeem-bar-system-island',
             reactive: true,
             track_hover: true,
+            x_expand: false,
+            x_align: Clutter.ActorAlign.END,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
@@ -127,6 +130,7 @@ export class BarContainer {
             orientation: Clutter.Orientation.HORIZONTAL,
             style_class: 'sadeem-bar-system-tray sadeem-bar-tray-ext',
             reactive: true,
+            x_expand: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._sysSep1 = new St.Widget({
@@ -138,6 +142,7 @@ export class BarContainer {
             orientation: Clutter.Orientation.HORIZONTAL,
             style_class: 'sadeem-bar-system-tray sadeem-bar-date-slot',
             reactive: true,
+            x_expand: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._sysSep2 = new St.Widget({
@@ -149,6 +154,7 @@ export class BarContainer {
             orientation: Clutter.Orientation.HORIZONTAL,
             style_class: 'sadeem-bar-system-tray sadeem-bar-qs-slot',
             reactive: true,
+            x_expand: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
@@ -1140,6 +1146,11 @@ export class BarContainer {
         if (layoutMode === 'panel') {
             this._rootRow.x_align = Clutter.ActorAlign.FILL;
             this._rootRow.x_expand = true;
+            this._appsIsland.x_expand = false;
+            this._systemIsland.x_expand = false;
+            this._trayExtBox.x_expand = false;
+            this._dateSlot.x_expand = false;
+            this._quickSettingsSlot.x_expand = false;
             this._panelSpacer.visible = true;
             this._panelSpacer.x_expand = true;
             this._systemIsland.visible = this._isPrimary;
