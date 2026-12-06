@@ -794,6 +794,9 @@ print('BAR_UTILS_GJS_OK');
         self.assertIn("controls?._stateAdjustment?.set_value?.(0)", ext_src)
         self.assertIn("Main.overview.dash.set_height?.(-1)", ext_src)
         self.assertIn("_origRunStartupAnimation", ext_src)
+        self.assertNotIn("Main.overview.Main.overview", ext_src)
+        self.assertIn("Main.sessionMode.hasOverview = false", ext_src)
+        self.assertIn("_startupHideIdleId", ext_src)
 
 
 if __name__ == "__main__":

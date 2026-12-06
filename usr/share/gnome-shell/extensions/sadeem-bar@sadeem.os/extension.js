@@ -1,4 +1,5 @@
 // extension.js - GNOME 48-51 ESM entrypoint with Phase 3 Window Previews & Multi-Monitor support
+import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -136,6 +137,8 @@ export default class SadeemBarExtension extends Extension {
         this._dashShowSignalId = 0;
         this._dashOpacitySignalId = 0;
         this._startupCompleteSignalId = 0;
+        this._startupHideIdleId = 0;
+        this._savedHasOverview = null;
         this._origRunStartupAnimation = null;
         const initModeEarly = this._settings.get_string('layout-mode');
         const suppressDash = () => {
@@ -147,7 +150,7 @@ export default class SadeemBarExtension extends Extension {
                 dash.opacity = 0;
                 dash.set_scale?.(0, 0);
                 dash.set_height?.(0);
-                Main.overview.Main.overview.dash.hide();
+                Main.overview.dash.hide();
             } catch (_e) {}
         };
         if (Main.overview?.dash) {
@@ -174,6 +177,12 @@ export default class SadeemBarExtension extends Extension {
         }
         if (Main.layoutManager?._startingUp) {
             try {
+                if (Main.sessionMode && 'hasOverview' in Main.sessionMode) {
+                    this._savedHasOverview = Main.sessionMode.hasOverview;
+                    Main.sessionMode.hasOverview = false;
+                }
+                if ('startInOverview' in Main.layoutManager)
+                    Main.layoutManager.startInOverview = false;
                 if (typeof Main.overview?.runStartupAnimation === 'function') {
                     const origRunStartup = Main.overview.runStartupAnimation.bind(Main.overview);
                     this._origRunStartupAnimation = origRunStartup;
@@ -196,9 +205,22 @@ export default class SadeemBarExtension extends Extension {
                             Main.layoutManager.disconnect(this._startupCompleteSignalId);
                             this._startupCompleteSignalId = 0;
                         }
+                        if (this._savedHasOverview !== null && Main.sessionMode) {
+                            Main.sessionMode.hasOverview = this._savedHasOverview;
+                            this._savedHasOverview = null;
+                        }
                         if (Main.overview?.visible)
                             Main.overview.hide();
                         suppressDash();
+                        this._startupHideIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                            this._startupHideIdleId = 0;
+                            try {
+                                if (Main.overview?.visible)
+                                    Main.overview.hide();
+                                suppressDash();
+                            } catch (_e) {}
+                            return GLib.SOURCE_REMOVE;
+                        });
                     } catch (_e) {}
                 });
             } catch (_e) {}
@@ -420,6 +442,14 @@ export default class SadeemBarExtension extends Extension {
         this._overviewSignals = [];
         this._layoutSignals = [];
 
+        if (this._startupHideIdleId) {
+            try { GLib.source_remove(this._startupHideIdleId); } catch (_e) {}
+            this._startupHideIdleId = 0;
+        }
+        if (this._savedHasOverview !== null && Main.sessionMode) {
+            try { Main.sessionMode.hasOverview = this._savedHasOverview; } catch (_e) {}
+            this._savedHasOverview = null;
+        }
         if (this._origRunStartupAnimation && Main.overview) {
             try { Main.overview.runStartupAnimation = this._origRunStartupAnimation; } catch (_e) {}
             this._origRunStartupAnimation = null;
