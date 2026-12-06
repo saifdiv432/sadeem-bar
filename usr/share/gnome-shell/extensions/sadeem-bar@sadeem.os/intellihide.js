@@ -579,7 +579,7 @@ export class IntellihideController {
             this._syncTriggerState(true);
         }
 
-        if (visMode !== 'always' && !this._currentHidden)
+        if (visMode !== 'always' && !this._currentHidden && windowWantsHide)
             this._startPointerPoll();
         else
             this._stopPointerPoll();

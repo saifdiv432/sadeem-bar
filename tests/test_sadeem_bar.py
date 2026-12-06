@@ -799,5 +799,16 @@ print('BAR_UTILS_GJS_OK');
         self.assertIn("_startupHideIdleId", ext_src)
 
 
+
+    def test_v120_idle_poll_gating_and_clock_idle_tracking(self):
+        from pathlib import Path
+        ext = Path(__file__).resolve().parent.parent / "usr/share/gnome-shell/extensions/sadeem-bar@sadeem.os"
+        ih_src = (ext / "intellihide.js").read_text(encoding="utf-8")
+        bc_src = (ext / "barContainer.js").read_text(encoding="utf-8")
+        self.assertIn("visMode !== 'always' && !this._currentHidden && windowWantsHide", ih_src)
+        self.assertIn("this._clockPeekIdleId = GLib.idle_add", bc_src)
+        self.assertIn("GLib.source_remove(this._clockPeekIdleId)", bc_src)
+
+
 if __name__ == "__main__":
     unittest.main()

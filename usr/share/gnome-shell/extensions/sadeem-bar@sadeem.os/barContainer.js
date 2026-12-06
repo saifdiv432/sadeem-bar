@@ -43,6 +43,7 @@ export class BarContainer {
         this._signals = [];
         this._sysChildVisSignals = new Map();
         this._regionsIdleId = 0;
+        this._clockPeekIdleId = 0;
         this._startHiddenWithAnchor = false;
         this._visibilityMode = this._settings?.get_string?.('visibility-mode') || 'always';
         this._hideCornerMode = this._settings?.get_string?.('hide-corner-mode') || 'none';
@@ -369,6 +370,12 @@ export class BarContainer {
                 GLib.source_remove(this._regionsIdleId);
             } catch (_e) {}
             this._regionsIdleId = 0;
+        }
+        if (this._clockPeekIdleId) {
+            try {
+                GLib.source_remove(this._clockPeekIdleId);
+            } catch (_e) {}
+            this._clockPeekIdleId = 0;
         }
         this._regionsIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._regionsIdleId = 0;
@@ -940,7 +947,12 @@ export class BarContainer {
                     this._quickSettingsSlot.visible = false;
                     this._syncSystemSeparators();
                     if (layoutMode === 'panel') this._applySurfaceStylesOnly();
-                    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                    if (this._clockPeekIdleId) {
+                        try { GLib.source_remove(this._clockPeekIdleId); } catch (_e) {}
+                        this._clockPeekIdleId = 0;
+                    }
+                    this._clockPeekIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                        this._clockPeekIdleId = 0;
                         if (!this._isAlive() || !this._isBarHidden || this._activeCornerPeekMode !== 'clock')
                             return GLib.SOURCE_REMOVE;
                         this._systemIsland.translation_x = this._computeCornerPeekTargetTx();
