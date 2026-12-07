@@ -312,7 +312,7 @@ export class PanelManager {
             else if (saved?.arrowAlignment !== undefined)
                 menu._arrowAlignment = saved.arrowAlignment;
         } else if (recKey === 'sadeem-menu' && '_arrowAlignment' in menu) {
-            menu._arrowAlignment = 0.5;
+            menu._arrowAlignment = 0.0;
         }
 
         if (bp) {
@@ -392,7 +392,7 @@ export class PanelManager {
             const anchor = resolveAnchor();
             if (anchor && !anchor.is_destroyed?.() && anchor.mapped) {
                 try {
-                    bp.setPosition?.(anchor, menu._arrowAlignment ?? (0.5));
+                    bp.setPosition?.(anchor, menu._arrowAlignment ?? (rec.key === 'sadeem-menu' ? 0.0 : 0.5));
                     bp.queue_relayout?.();
                 } catch (_e) {}
             }

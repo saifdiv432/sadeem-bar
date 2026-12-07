@@ -805,9 +805,12 @@ print('BAR_UTILS_GJS_OK');
         ext = Path(__file__).resolve().parent.parent / "usr/share/gnome-shell/extensions/sadeem-bar@sadeem.os"
         ih_src = (ext / "intellihide.js").read_text(encoding="utf-8")
         bc_src = (ext / "barContainer.js").read_text(encoding="utf-8")
+        pm_src = (ext / "panelManager.js").read_text(encoding="utf-8")
         self.assertIn("visMode !== 'always' && !this._currentHidden && windowWantsHide", ih_src)
         self.assertIn("this._clockPeekIdleId = GLib.idle_add", bc_src)
         self.assertIn("GLib.source_remove(this._clockPeekIdleId)", bc_src)
+        self.assertIn("menu._arrowAlignment = 0.0;", pm_src)
+        self.assertIn("rec.key === 'sadeem-menu' ? 0.0 : 0.5", pm_src)
 
 
 if __name__ == "__main__":
