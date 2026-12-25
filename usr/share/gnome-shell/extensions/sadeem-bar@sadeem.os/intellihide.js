@@ -84,6 +84,10 @@ export class IntellihideController {
             this._trigger = null;
         });
 
+        this._barContainer?.setOnCornerPeekSettled?.(() => {
+            if (this._isAlive() && this._currentHidden)
+                this._syncTriggerState(true);
+        });
         this._connectSignals();
         if (!deferInitialEval)
             this.update(true);
@@ -181,7 +185,7 @@ export class IntellihideController {
             return false;
         const barRect = this._barContainer?.getRestingBarRect?.();
         if (barRect && Number.isFinite(barRect.x) && Number.isFinite(barRect.width) && barRect.width > 0) {
-            if (px < barRect.x - 16 || px > barRect.x + barRect.width + 16)
+            if (px < barRect.x - 48 || px > barRect.x + barRect.width + 48)
                 return false;
         }
         const outerHeight = barRect?.height || 56;
@@ -259,7 +263,13 @@ export class IntellihideController {
         if (!mon || Boolean(mon.inFullscreen) || this._visMode === 'always' || !this._currentHidden) {
             this._cancelTriggerRestore();
             this._triggerHovered = false;
+            const wasVis = Boolean(this._trigger.visible);
             this._trigger.visible = false;
+            if (wasVis) {
+                try {
+                    Main.layoutManager?._queueUpdateRegions?.();
+                } catch (_e) {}
+            }
             return;
         }
 
@@ -297,6 +307,9 @@ export class IntellihideController {
             this._trigger.set_position(trigX, trigY);
             this._trigger.set_size(trigW, 3);
             this._trigger.visible = true;
+            try {
+                Main.layoutManager?._queueUpdateRegions?.();
+            } catch (_e) {}
         };
 
         this._cancelTriggerRestore();
@@ -472,7 +485,7 @@ export class IntellihideController {
         });
     }
 
-    _evaluate(allowHideNow = false) {
+    _evaluate(allowHideNow = false, forceTriggerSync = false) {
         if (!this._isAlive())
             return;
 
@@ -522,8 +535,14 @@ export class IntellihideController {
         const inFullscreen = Boolean(mon?.inFullscreen);
         this._barContainer?.setFullscreen?.(inFullscreen);
         const overviewOpen = Boolean(Main.overview?.visible);
+        const activeCornerPeek = this._currentHidden
+            ? (this._barContainer?.activeCornerPeekMode || 'none')
+            : 'none';
+        const panelMenuOpen = typeof this._panelManager?.hasOpenMenusRequiringReveal === 'function'
+            ? this._panelManager.hasOpenMenusRequiringReveal(activeCornerPeek)
+            : Boolean(this._panelManager?.hasOpenMenus?.());
         const menuOpen = Boolean(
-            this._panelManager?.hasOpenMenus?.() ||
+            panelMenuOpen ||
             this._appIcons?.hasOpenMenus?.() ||
             this._windowPreviews?.isOpen
         );
@@ -563,7 +582,7 @@ export class IntellihideController {
                     return;
                 }
             } else {
-                this._revealedUntilUs = nowUs + 400000;
+                this._revealedUntilUs = nowUs + 650000;
             }
             if (shouldHide) {
                 this._barHovered = false;
@@ -575,7 +594,7 @@ export class IntellihideController {
             this._syncTriggerState(isInitialEval || inFullscreen);
         } else if (inFullscreen) {
             this._syncTriggerState(true);
-        } else if (this._currentHidden && !this._triggerRestoreTimerId && !this._trigger?.visible) {
+        } else if (this._currentHidden && (forceTriggerSync || (!this._triggerRestoreTimerId && !this._trigger?.visible))) {
             this._syncTriggerState(true);
         }
 
@@ -585,14 +604,20 @@ export class IntellihideController {
             this._stopPointerPoll();
     }
 
-    onMenuStateChanged(isOpen) {
+    onMenuStateChanged(isOpen, rec = null) {
         if (this._destroyed || this._isIdleDisabled())
             return;
         if (isOpen) {
+            if (rec && this._currentHidden) {
+                const cornerMode = this._barContainer?.activeCornerPeekMode || 'none';
+                if (this._panelManager?.isRecordFullscreenMenu?.(rec) ||
+                    this._panelManager?.isRecordCornerVisible?.(rec, cornerMode))
+                    return;
+            }
             this._cancelLeaveGrace();
             if (this._currentHidden)
                 this._evaluate();
-        } else {
+        } else if (!this._currentHidden) {
             this._scheduleLeaveGrace();
         }
     }
@@ -607,7 +632,7 @@ export class IntellihideController {
 
         if (this._visMode === 'always' || immediate) {
             this._cancelLeaveGrace();
-            this._evaluate(immediate);
+            this._evaluate(immediate, true);
         } else {
             this._syncTriggerState(true);
             this._scheduleEval();
@@ -619,6 +644,7 @@ export class IntellihideController {
             return;
         this._destroyed = true;
 
+        this._barContainer?.setOnCornerPeekSettled?.(null);
         this._stopPointerPoll();
         this._cancelLeaveGrace();
         this._cancelTriggerRestore();

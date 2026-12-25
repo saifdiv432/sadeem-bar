@@ -53,6 +53,8 @@ export class BarContainer {
         this._isWindowNear = false;
         this._unredirectInhibited = false;
         this._outerHeight = 56;
+        this._lastFullRowWidth = 0;
+        this._onCornerPeekSettled = null;
         this._cachedRestingRect = null;
         this._cachedStyleCtx = null;
         this._lastRegionState = null;
@@ -223,6 +225,23 @@ export class BarContainer {
 
     get chromeActor() {
         return this._chrome;
+    }
+
+    get activeCornerPeekMode() {
+        return this._activeCornerPeekMode;
+    }
+
+    setOnCornerPeekSettled(cb) {
+        this._onCornerPeekSettled = typeof cb === 'function' ? cb : null;
+    }
+
+    _cancelClockPeekIdle() {
+        if (this._clockPeekIdleId) {
+            try {
+                GLib.source_remove(this._clockPeekIdleId);
+            } catch (_e) {}
+            this._clockPeekIdleId = 0;
+        }
     }
 
     _isAlive() {
@@ -816,6 +835,7 @@ export class BarContainer {
         }
 
         if (wantsStruts) {
+            this._cancelClockPeekIdle();
             this._isBarHidden = false;
             this._activeCornerPeekMode = 'none';
             this._rootRow.remove_all_transitions?.();
@@ -833,6 +853,7 @@ export class BarContainer {
             this._appsIsland.translation_y = 0;
             this._appsIsland.opacity = 255;
             this._systemIsland.translation_x = 0;
+            this._systemIsland.opacity = 255;
             this._systemIsland.opacity = 255;
             this._applySurfaceStylesOnly();
             this._setUnredirectInhibited(false);
@@ -857,6 +878,7 @@ export class BarContainer {
         const slideDist = Math.max(48, this._outerHeight + 8);
         const targetY = position === 'top' ? -slideDist : slideDist;
 
+        this._cancelClockPeekIdle();
         this._rootRow.remove_all_transitions?.();
         this._appsIsland.remove_all_transitions?.();
         this._systemIsland.remove_all_transitions?.();
@@ -871,6 +893,7 @@ export class BarContainer {
             this._appsIsland.translation_y = 0;
             this._appsIsland.opacity = 255;
             this._systemIsland.translation_x = 0;
+            this._systemIsland.opacity = 255;
             this._systemIsland.opacity = 255;
             this._applySurfaceStylesOnly();
 
@@ -919,6 +942,8 @@ export class BarContainer {
                     this._appsIsland.translation_y = targetY;
                     this._appsIsland.opacity = 0;
                     this._systemIsland.translation_x = targetTx;
+                    this._scheduleRegionUpdate();
+                    this._onCornerPeekSettled?.();
                     return;
                 }
                 this._appsIsland.ease({
@@ -931,6 +956,12 @@ export class BarContainer {
                     translation_x: targetTx,
                     duration: 210,
                     mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                    onComplete: () => {
+                        if (!this._isAlive() || !this._isBarHidden)
+                            return;
+                        this._scheduleRegionUpdate();
+                        this._onCornerPeekSettled?.();
+                    },
                 });
                 return;
             }
@@ -962,6 +993,8 @@ export class BarContainer {
                         if (!this._isAlive() || !this._isBarHidden || this._activeCornerPeekMode !== 'clock')
                             return GLib.SOURCE_REMOVE;
                         this._systemIsland.translation_x = this._computeCornerPeekTargetTx();
+                        this._scheduleRegionUpdate();
+                        this._onCornerPeekSettled?.();
                         this._systemIsland.ease({
                             opacity: 255,
                             duration: 130,
@@ -1065,6 +1098,7 @@ export class BarContainer {
             this._appsIsland.translation_y = 0;
             this._appsIsland.opacity = 255;
             this._systemIsland.translation_x = 0;
+            this._systemIsland.opacity = 255;
             if (immediate) {
                 this._rootRow.translation_y = 0;
                 this._rootRow.opacity = 255;
@@ -1113,17 +1147,24 @@ export class BarContainer {
             x = Math.round(c.monX + c.padLeft);
         } else {
             let natWidth = 0;
-            if (typeof this._rootRow?.get_preferred_width === 'function') {
-                try {
-                    const [, prefW] = this._rootRow.get_preferred_width(-1);
-                    if (Number.isFinite(prefW) && prefW > 0)
-                        natWidth = prefW;
-                } catch (_e) {}
-            }
-            if (natWidth <= 0 && this._rootRow?.visible) {
-                const [rowW] = this._rootRow?.get_size?.() || [0, 0];
-                if (Number.isFinite(rowW) && rowW > 0)
-                    natWidth = rowW;
+            const isClockShrunk = this._isBarHidden && this._activeCornerPeekMode === 'clock';
+            if (isClockShrunk && this._lastFullRowWidth > 0) {
+                natWidth = this._lastFullRowWidth;
+            } else {
+                if (typeof this._rootRow?.get_preferred_width === 'function') {
+                    try {
+                        const [, prefW] = this._rootRow.get_preferred_width(-1);
+                        if (Number.isFinite(prefW) && prefW > 0)
+                            natWidth = prefW;
+                    } catch (_e) {}
+                }
+                if (natWidth <= 0 && this._rootRow?.visible) {
+                    const [rowW] = this._rootRow?.get_size?.() || [0, 0];
+                    if (Number.isFinite(rowW) && rowW > 0)
+                        natWidth = rowW;
+                }
+                if (!this._isBarHidden && this._trayExtBox?.visible && this._quickSettingsSlot?.visible && natWidth > 0)
+                    this._lastFullRowWidth = natWidth;
             }
             width = Math.min(c.monWidth, Math.round(natWidth > 0 ? natWidth : c.monWidth));
             x = Math.round(c.monX + Math.round((c.monWidth - width) / 2));

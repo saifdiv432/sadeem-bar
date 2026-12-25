@@ -238,7 +238,7 @@ export default class SadeemBarExtension extends Extension {
                 this._appIcons?.syncIconGeometries?.();
                 this._intellihide?.update();
             },
-            (isOpen) => this._intellihide?.onMenuStateChanged?.(isOpen),
+            (isOpen, rec) => this._intellihide?.onMenuStateChanged?.(isOpen, rec),
         );
         this._panelManager.hidePanelImmediate(initLayoutMode);
 
@@ -255,7 +255,7 @@ export default class SadeemBarExtension extends Extension {
         this._appIcons = new AppIconsBar(
             this._settings,
             this._barContainer.appsContainer,
-            (isOpen) => this._intellihide?.onMenuStateChanged?.(isOpen),
+            (isOpen, rec) => this._intellihide?.onMenuStateChanged?.(isOpen, rec),
             { windowPreviews: this._windowPreviews, monitorIndex: primaryIdx, isPrimary: true },
         );
         this._intellihide = new IntellihideController({

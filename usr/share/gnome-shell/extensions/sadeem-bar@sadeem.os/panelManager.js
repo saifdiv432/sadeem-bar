@@ -50,6 +50,7 @@ export class PanelManager {
         this._appliedSpecsSig = '';
         this._startButtonVisible = true;
         this._dynamicRightSeq = 0;
+        this._hotCornersSuppressed = false;
     }
 
     get hasSadeemMenu() {
@@ -59,6 +60,66 @@ export class PanelManager {
     hasOpenMenus() {
         this._pruneDestroyed();
         return this._relocated.some((r) => Boolean(r?.ind?.menu?.isOpen));
+    }
+
+    isRecordCornerVisible(rec, cornerPeekMode = 'none') {
+        if (!rec || cornerPeekMode === 'none')
+            return false;
+        if (cornerPeekMode === 'clock')
+            return rec.key === 'dateMenu';
+        if (cornerPeekMode === 'system-island')
+            return rec.group !== 'start';
+        return false;
+    }
+
+    isRecordFullscreenMenu(rec) {
+        if (!rec || rec.key !== 'sadeem-menu')
+            return false;
+        try {
+            return Boolean(rec.ind?.menu?.actor?.has_style_class_name?.('sadeem-menu-fullscreen'));
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    hasOpenMenusRequiringReveal(cornerPeekMode = 'none') {
+        this._pruneDestroyed();
+        return this._relocated.some((r) => {
+            if (!r?.ind?.menu?.isOpen)
+                return false;
+            if (this.isRecordFullscreenMenu(r))
+                return false;
+            if (this.isRecordCornerVisible(r, cornerPeekMode))
+                return false;
+            return true;
+        });
+    }
+
+    _syncHotCorners(shouldSuppress) {
+        const suppress = Boolean(shouldSuppress);
+        if (suppress === this._hotCornersSuppressed)
+            return;
+        this._hotCornersSuppressed = suppress;
+        try {
+            const lm = Main.layoutManager;
+            if (!lm)
+                return;
+            if (suppress) {
+                for (const hc of lm.hotCorners || []) {
+                    if (!hc)
+                        continue;
+                    try {
+                        hc.setBarrierSize?.(0);
+                    } catch (_e) {}
+                    try {
+                        if (hc._corner && !hc._corner.is_destroyed?.())
+                            hc._corner.reactive = false;
+                    } catch (_e) {}
+                }
+            } else if (typeof lm._updateHotCorners === 'function') {
+                lm._updateHotCorners();
+            }
+        } catch (_e) {}
     }
 
     _scheduleRegionUpdate() {
@@ -362,6 +423,16 @@ export class PanelManager {
         return false;
     }
 
+    _hasAncestorTranslationX(actor) {
+        let cur = actor;
+        while (cur && !cur.is_destroyed?.()) {
+            if (Math.abs(Number(cur.translation_x) || 0) > 0.5)
+                return true;
+            cur = cur.get_parent?.();
+        }
+        return false;
+    }
+
     _syncOpenMenuPosition(rec) {
         const menu = rec?.ind?.menu;
         const bp = menu?._boxPointer;
@@ -379,11 +450,12 @@ export class PanelManager {
         };
         const initialAnchor = resolveAnchor();
         const hasCustomAnchor = Boolean(rec.overrideAnchor && !rec.overrideAnchor.is_destroyed?.() && rec.overrideAnchor.mapped);
+        const hasCornerShift = Boolean(initialAnchor && this._hasAncestorTranslationX(initialAnchor));
         const needsDeferredReposition = Boolean(
             initialAnchor &&
             (!initialAnchor.mapped || this._isActorOrAncestorSliding(initialAnchor))
         );
-        if (!sideChanged && !hasCustomAnchor && rec.key !== 'sadeem-menu' && !needsDeferredReposition)
+        if (!sideChanged && !hasCustomAnchor && !hasCornerShift && rec.key !== 'sadeem-menu' && !needsDeferredReposition)
             return;
 
         const applyPos = () => {
@@ -400,8 +472,8 @@ export class PanelManager {
 
         applyPos();
 
-        // Sadeem Menu applies geometry inside its own open-state handler, so re-anchor after its first layout tick
-        if (rec.key === 'sadeem-menu') {
+        // Sadeem Menu (and corner-peeking system popovers) re-anchor cleanly after the first layout tick
+        if (rec.key === 'sadeem-menu' || hasCornerShift) {
             if (rec.repositionIdleId) {
                 try {
                     GLib.source_remove(rec.repositionIdleId);
@@ -1015,7 +1087,7 @@ export class PanelManager {
                         rec.pill.remove_style_class_name(activeCls);
                 }
                 if (!this._restoring && typeof this._onMenuStateChanged === 'function')
-                    this._onMenuStateChanged(open);
+                    this._onMenuStateChanged(open, rec);
                 if (open && !this._restoring) {
                     this._syncOpenMenuPosition(rec);
                 } else if (!open) {
@@ -1153,6 +1225,7 @@ export class PanelManager {
         }
 
         this.hidePanelImmediate(layoutMode);
+        this._syncHotCorners(this._position === 'top');
 
         // Update arrow sides, alignment, visual specs & containers for already-relocated items
         const arrowSide = this._position === 'top' ? St.Side.TOP : St.Side.BOTTOM;
@@ -1189,6 +1262,7 @@ export class PanelManager {
     restore() {
         this._restoring = true;
         try {
+            this._syncHotCorners(false);
             this._cancelPendingAddIdles();
             if (this._regionsIdleId) {
                 try {

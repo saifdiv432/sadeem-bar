@@ -402,7 +402,7 @@ class TestSadeemBar(unittest.TestCase):
         self.assertIn("dodge-active", ih_src)
         self.assertIn("affectsStruts: false", ih_src)
         self.assertIn("300", ih_src)
-        self.assertIn("400000", ih_src)
+        self.assertIn("650000", ih_src)
         self.assertIn("150", ih_src)
         self.assertIn("doesRectOverlapBar", ih_src)
 
@@ -682,8 +682,8 @@ print('BAR_UTILS_GJS_OK');
         max_fn = ih_src.split("export function isWindowMaximized", 1)[1].split("export class IntellihideController", 1)[0]
         self.assertIn("(flags & both) === both", max_fn)
         band_fn = ih_src.split("_isPointerInRevealBand()", 1)[1].split("_isPointerInBarZone()", 1)[0]
-        self.assertIn("barRect.x - 16", band_fn)
-        self.assertIn("barRect.x + barRect.width + 16", band_fn)
+        self.assertIn("barRect.x - 48", band_fn)
+        self.assertIn("barRect.x + barRect.width + 48", band_fn)
         # Preserve v1.0.3 / v1.0.4 intellihide & panelBox safeguards
         self.assertIn("panelBox.opacity = 0;", pm_src)
         self.assertIn("reactive: true,", ih_src)
@@ -761,7 +761,7 @@ print('BAR_UTILS_GJS_OK');
         self.assertIn("this._isPointerAtTriggerEdge()", on_hover_block)
         self.assertIn("(!this._currentHidden && (appsH || sysH)) || (!this._currentHidden && atTriggerEdge)", on_hover_block)
 
-        eval_block = ih_src.split("_evaluate(allowHideNow = false)", 1)[1].split("if (isWindowNear !== this._currentNear)", 1)[0]
+        eval_block = ih_src.split("_evaluate(allowHideNow = false", 1)[1].split("if (isWindowNear !== this._currentNear)", 1)[0]
         self.assertIn("this._isPointerAtTriggerEdge()", eval_block)
         self.assertIn("(!this._currentHidden && (appsH || sysH)) || (!this._currentHidden && atTriggerEdge)", eval_block)
         self.assertIn("(!this._currentHidden && this._isPointerInRevealBand()) ||", eval_block)
@@ -811,6 +811,34 @@ print('BAR_UTILS_GJS_OK');
         self.assertIn("GLib.source_remove(this._clockPeekIdleId)", bc_src)
         self.assertIn("menu._arrowAlignment = 0.0;", pm_src)
         self.assertIn("rec.key === 'sadeem-menu' ? 0.0 : 0.5", pm_src)
+
+    def test_v123_top_trigger_resync_corner_clock_click_and_hotcorners(self):
+        from pathlib import Path
+        ext = Path(__file__).resolve().parent.parent / "usr/share/gnome-shell/extensions/sadeem-bar@sadeem.os"
+        ih_src = (ext / "intellihide.js").read_text(encoding="utf-8")
+        bc_src = (ext / "barContainer.js").read_text(encoding="utf-8")
+        pm_src = (ext / "panelManager.js").read_text(encoding="utf-8")
+
+        # 1. Trigger resyncs on position/layout/corner changes even when already hidden & visible
+        self.assertIn("forceTriggerSync = false", ih_src)
+        self.assertIn("this._evaluate(immediate, true);", ih_src)
+        self.assertIn("forceTriggerSync || (!this._triggerRestoreTimerId && !this._trigger?.visible)", ih_src)
+        self.assertIn("Main.layoutManager?._queueUpdateRegions?.();", ih_src)
+
+        # 2. Corner clock / system-island click keeps hidden bar in corner without unhiding; fullscreen menu doesn't unhide bar
+        self.assertIn("hasOpenMenusRequiringReveal", pm_src)
+        self.assertIn("isRecordCornerVisible", pm_src)
+        self.assertIn("isRecordFullscreenMenu", pm_src)
+        self.assertIn("sadeem-menu-fullscreen", pm_src)
+        self.assertIn("_hasAncestorTranslationX", pm_src)
+        self.assertIn("this._syncHotCorners(this._position === 'top')", pm_src)
+        self.assertIn("this._syncHotCorners(false)", pm_src)
+
+        # 3. Clock shrink callback re-syncs trigger width & preserves resting full row width
+        self.assertIn("setOnCornerPeekSettled", bc_src)
+        self.assertIn("get activeCornerPeekMode()", bc_src)
+        self.assertIn("_lastFullRowWidth", bc_src)
+        self.assertIn("_cancelClockPeekIdle", bc_src)
 
 
 if __name__ == "__main__":
