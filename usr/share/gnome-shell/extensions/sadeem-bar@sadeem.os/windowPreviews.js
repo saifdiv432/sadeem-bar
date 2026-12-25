@@ -9,10 +9,18 @@ import { computePreviewCloneSize } from './barUtils.js';
 
 function isArabicUi() {
     try {
-        if (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL)
-            return true;
+        for (const key of ['LC_ALL', 'LC_MESSAGES', 'LANGUAGE', 'LANG']) {
+            const val = GLib.getenv(key);
+            if (val) {
+                const code = val.split(':')[0].split('.')[0].split('_')[0].split('@')[0].toLowerCase();
+                if (code)
+                    return code === 'ar';
+            }
+        }
         const langs = GLib.get_language_names?.() || [];
-        return langs.some((l) => typeof l === 'string' && l.toLowerCase().startsWith('ar'));
+        if (langs.length > 0 && typeof langs[0] === 'string')
+            return langs[0].toLowerCase().startsWith('ar');
+        return false;
     } catch (_e) {
         return false;
     }
@@ -258,14 +266,18 @@ export class WindowPreviewPopup {
             }
         } catch (_e) {}
 
-        const mon = this._getMonitor(this._monitorIndex);
+        const winMonIdx = typeof win.get_monitor === 'function' ? win.get_monitor() : this._monitorIndex;
+        const mon = this._getMonitor(winMonIdx) || this._getMonitor(this._monitorIndex);
         const dimX = mon ? mon.x : 0;
         const dimY = mon ? mon.y : 0;
         const dimW = mon ? mon.width : (global.stage?.width || 1920);
         const dimH = mon ? mon.height : (global.stage?.height || 1080);
 
         this._peekOverlay.set_position(0, 0);
-        this._peekOverlay.set_size(dimX + dimW, dimY + dimH);
+        this._peekOverlay.set_size(
+            Math.max(global.stage?.width || 1920, dimX + dimW),
+            Math.max(global.stage?.height || 1080, dimY + dimH)
+        );
 
         this._peekDim = new St.Widget({
             style_class: 'sadeem-bar-peek-dim',

@@ -320,6 +320,12 @@ export class BarContainer {
                     } catch (_e) {}
                     this._regionsIdleId = 0;
                 }
+                if (this._clockPeekIdleId) {
+                    try {
+                        GLib.source_remove(this._clockPeekIdleId);
+                    } catch (_e) {}
+                    this._clockPeekIdleId = 0;
+                }
                 this._disconnectAllSignals();
                 this._setUnredirectInhibited(false);
                 this._chrome = null;
@@ -1213,6 +1219,12 @@ export class BarContainer {
                 GLib.source_remove(this._regionsIdleId);
             } catch (_e) {}
             this._regionsIdleId = 0;
+        }
+        if (this._clockPeekIdleId) {
+            try {
+                GLib.source_remove(this._clockPeekIdleId);
+            } catch (_e) {}
+            this._clockPeekIdleId = 0;
         }
 
         this._disconnectAllSignals();

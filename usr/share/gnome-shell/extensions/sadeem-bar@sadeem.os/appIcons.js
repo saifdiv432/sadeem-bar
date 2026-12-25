@@ -30,10 +30,18 @@ export {
 
 function isArabicUi() {
     try {
-        if (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL)
-            return true;
+        for (const key of ['LC_ALL', 'LC_MESSAGES', 'LANGUAGE', 'LANG']) {
+            const val = GLib.getenv(key);
+            if (val) {
+                const code = val.split(':')[0].split('.')[0].split('_')[0].split('@')[0].toLowerCase();
+                if (code)
+                    return code === 'ar';
+            }
+        }
         const langs = GLib.get_language_names?.() || [];
-        return langs.some((l) => typeof l === 'string' && l.toLowerCase().startsWith('ar'));
+        if (langs.length > 0 && typeof langs[0] === 'string')
+            return langs[0].toLowerCase().startsWith('ar');
+        return false;
     } catch (_e) {
         return false;
     }
@@ -1134,11 +1142,23 @@ export class AppIconsBar {
             w.get_window_type?.() === Meta.WindowType.NORMAL
         );
         const unminimized = wins.filter((w) => !w.minimized);
+        if (!this._showDesktopMinimized)
+            this._showDesktopMinimized = new Set();
         if (unminimized.length > 0) {
-            for (const w of unminimized)
+            this._showDesktopMinimized.clear();
+            for (const w of unminimized) {
+                const wid = typeof w.get_id === 'function' ? w.get_id() : w;
+                this._showDesktopMinimized.add(wid);
                 w.minimize();
+            }
         } else {
-            for (const w of wins)
+            const tracked = wins.filter((w) => {
+                const wid = typeof w.get_id === 'function' ? w.get_id() : w;
+                return this._showDesktopMinimized.has(wid);
+            });
+            const toRestore = tracked.length > 0 ? tracked : wins;
+            this._showDesktopMinimized.clear();
+            for (const w of toRestore)
                 w.unminimize();
         }
     }
