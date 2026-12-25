@@ -54,7 +54,10 @@ export class PanelManager {
     }
 
     get hasSadeemMenu() {
-        return this._relocated.some((r) => r.key === 'sadeem-menu' && !r.actor?.is_destroyed?.());
+        if (this._relocated.some((r) => r.key === 'sadeem-menu' && !r.actor?.is_destroyed?.()))
+            return true;
+        const ind = Main.panel?.statusArea?.['sadeem-menu'];
+        return Boolean(ind && !ind.is_destroyed?.() && !ind.container?.is_destroyed?.());
     }
 
     hasOpenMenus() {
@@ -1181,12 +1184,14 @@ export class PanelManager {
         }
     }
 
-    hidePanelImmediate(layoutMode = 'islands') {
+    hidePanelImmediate(layoutMode = 'islands', wasVisible = null) {
         if (layoutMode === 'dock')
             return;
         const panelBox = Main.layoutManager?.panelBox;
         if (!this._panelHidden && panelBox) {
-            this._savedPanelVisible = panelBox.visible || Boolean(Main.layoutManager?.primaryMonitor?.inFullscreen);
+            this._savedPanelVisible = (wasVisible !== null && wasVisible !== undefined)
+                ? Boolean(wasVisible)
+                : (panelBox.visible || !Boolean(Main.layoutManager?.primaryMonitor?.inFullscreen));
             const tracked = this._findTrackedPanelRecord(panelBox);
             if (tracked && 'affectsStruts' in tracked) {
                 this._savedPanelAffectsStruts = tracked.affectsStruts;
@@ -1298,6 +1303,10 @@ export class PanelManager {
                         } else {
                             rec.actor.get_parent()?.remove_child(rec.actor);
                         }
+                        if (origParent && !origParent.is_destroyed?.()) {
+                            const idx = Math.max(0, Math.min(rec.origIndex, origParent.get_n_children()));
+                            origParent.insert_child_at_index(rec.actor, idx);
+                        }
                         this._restoreMenuArrowSide(rec.ind, rec.savedMenu);
                         this._restoreRecordVisualState(rec);
                         rec.actor.y_align = rec.savedYAlign;
@@ -1316,10 +1325,6 @@ export class PanelManager {
                             if (rec.savedIndXExpand !== undefined && 'x_expand' in rec.ind)
                                 rec.ind.x_expand = rec.savedIndXExpand;
                         }
-                        if (origParent && !origParent.is_destroyed?.()) {
-                            const idx = Math.max(0, Math.min(rec.origIndex, origParent.get_n_children()));
-                            origParent.insert_child_at_index(rec.actor, idx);
-                        }
                     } catch (_e) {}
                 }
             }
@@ -1328,13 +1333,20 @@ export class PanelManager {
             this._targets = null;
 
             const panelBox = Main.layoutManager?.panelBox;
-            if (this._panelHidden && panelBox) {
+            if (panelBox && (this._panelHidden || !panelBox.visible || panelBox.opacity < 255 || panelBox.height === 0)) {
+                panelBox.remove_all_transitions?.();
                 panelBox.set_height(-1);
                 panelBox.opacity = 255;
-                panelBox.visible = this._savedPanelVisible;
+                const shouldShow = this._savedPanelVisible !== false && !Boolean(Main.layoutManager?.primaryMonitor?.inFullscreen);
+                if (shouldShow)
+                    panelBox.show();
+                else
+                    panelBox.visible = false;
                 const tracked = this._findTrackedPanelRecord(panelBox);
                 if (tracked && 'affectsStruts' in tracked)
-                    tracked.affectsStruts = this._savedPanelAffectsStruts;
+                    tracked.affectsStruts = this._savedPanelAffectsStruts !== false;
+                Main.panel?.queue_relayout?.();
+                panelBox.queue_relayout?.();
                 this._panelHidden = false;
                 this._scheduleRegionUpdate();
             }

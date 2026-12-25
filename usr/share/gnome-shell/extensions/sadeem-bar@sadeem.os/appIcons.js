@@ -1124,9 +1124,11 @@ export class AppIconsBar {
     }
 
     updateAppsButtonVisibility(hasSadeemMenu) {
-        this._hasSadeemMenu = Boolean(hasSadeemMenu);
+        const panelInd = Main.panel?.statusArea?.['sadeem-menu'];
+        const hasMenuAnywhere = Boolean(hasSadeemMenu) || Boolean(panelInd && !panelInd.is_destroyed?.() && !panelInd.container?.is_destroyed?.());
+        this._hasSadeemMenu = hasMenuAnywhere;
         if (this._appsBtn) {
-            // Hide default 9-dots launcher whenever Sadeem Menu is present in the bar
+            // Hide default 9-dots launcher whenever Sadeem Menu is active (in bar OR top panel in Dock mode)
             this._appsBtn.visible = !this._hasSadeemMenu && this._settings.get_boolean('show-apps-button');
         }
         this.syncIconGeometries();

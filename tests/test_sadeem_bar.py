@@ -840,6 +840,32 @@ print('BAR_UTILS_GJS_OK');
         self.assertIn("_lastFullRowWidth", bc_src)
         self.assertIn("_cancelClockPeekIdle", bc_src)
 
+    def test_v124_dock_top_panel_restore_and_no_gnome_apps_button(self):
+        from pathlib import Path
+        ext = Path(__file__).resolve().parent.parent / "usr/share/gnome-shell/extensions/sadeem-bar@sadeem.os"
+        ext_src = (ext / "extension.js").read_text(encoding="utf-8")
+        pm_src = (ext / "panelManager.js").read_text(encoding="utf-8")
+        ai_src = (ext / "appIcons.js").read_text(encoding="utf-8")
+
+        # 1. extension.js captures origPanelVisible BEFORE early pb.hide() and passes it to hidePanelImmediate
+        self.assertIn("const origPanelVisible =", ext_src)
+        self.assertIn("this._panelManager.hidePanelImmediate(initLayoutMode, origPanelVisible);", ext_src)
+        self.assertLess(ext_src.index("const origPanelVisible ="), ext_src.index("pb.hide()"))
+
+        # 2. panelManager.restore() always restores top panelBox (height, opacity, show(), affectsStruts) and re-inserts actors before restoring styles/menus
+        restore_fn = pm_src.split("    restore() {", 1)[1]
+        self.assertIn("panelBox.show();", restore_fn)
+        self.assertIn("panelBox.set_height(-1);", restore_fn)
+        self.assertIn("panelBox.opacity = 255;", restore_fn)
+        self.assertLess(
+            restore_fn.index("origParent.insert_child_at_index(rec.actor, idx);"),
+            restore_fn.index("this._restoreMenuArrowSide(rec.ind, rec.savedMenu);"),
+        )
+
+        # 3. hasSadeemMenu & appIcons.updateAppsButtonVisibility check Main.panel.statusArea['sadeem-menu'] so GNOME 9-dots button stays hidden in Dock mode
+        self.assertIn("Main.panel?.statusArea?.['sadeem-menu']", pm_src)
+        self.assertIn("Main.panel?.statusArea?.['sadeem-menu']", ai_src)
+
 
 if __name__ == "__main__":
     unittest.main()

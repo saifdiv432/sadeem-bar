@@ -141,6 +141,9 @@ export default class SadeemBarExtension extends Extension {
         this._savedHasOverview = null;
         this._origRunStartupAnimation = null;
         const initModeEarly = this._settings.get_string('layout-mode');
+        const origPanelVisible = Main.layoutManager?.panelBox
+            ? (Boolean(Main.layoutManager.panelBox.visible) || !Boolean(Main.layoutManager?.primaryMonitor?.inFullscreen))
+            : true;
         const suppressDash = () => {
             const dash = Main.overview?.dash;
             if (!dash)
@@ -240,7 +243,7 @@ export default class SadeemBarExtension extends Extension {
             },
             (isOpen, rec) => this._intellihide?.onMenuStateChanged?.(isOpen, rec),
         );
-        this._panelManager.hidePanelImmediate(initLayoutMode);
+        this._panelManager.hidePanelImmediate(initLayoutMode, origPanelVisible);
 
         this._barContainer = new BarContainer(
             this._settings,
