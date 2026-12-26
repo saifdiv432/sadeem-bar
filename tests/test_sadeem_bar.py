@@ -68,6 +68,7 @@ class TestSadeemBar(unittest.TestCase):
             "windowPreviews.js",
             "intellihide.js",
             "barUtils.js",
+            "i18n.js",
             "stylesheet.css",
             "schemas/org.sadeem.bar.gschema.xml",
         ):
@@ -142,6 +143,7 @@ class TestSadeemBar(unittest.TestCase):
             "windowPreviews.js",
             "intellihide.js",
             "barUtils.js",
+            "i18n.js",
         )
 
         for fname in js_files:
@@ -865,6 +867,128 @@ print('BAR_UTILS_GJS_OK');
         # 3. hasSadeemMenu & appIcons.updateAppsButtonVisibility check Main.panel.statusArea['sadeem-menu'] so GNOME 9-dots button stays hidden in Dock mode
         self.assertIn("Main.panel?.statusArea?.['sadeem-menu']", pm_src)
         self.assertIn("Main.panel?.statusArea?.['sadeem-menu']", ai_src)
+
+    def test_i18n_eighteen_languages_rtl_and_packaging(self):
+        import re
+        from pathlib import Path
+
+        ext = Path(EXT_DIR)
+        i18n_path = ext / "i18n.js"
+        self.assertTrue(i18n_path.is_file(), "i18n.js missing in sadeem-bar")
+
+        spec_src = (Path(REPO_ROOT) / "sadeem-bar.spec").read_text(encoding="utf-8")
+        self.assertIn("i18n.js", spec_src, "sadeem-bar.spec must package i18n.js")
+
+        used_keys = set()
+        for js_file in sorted(ext.glob("*.js")):
+            src = js_file.read_text(encoding="utf-8")
+            self.assertNotIn("isArabicUi", src, f"Hardcoded isArabicUi() must be removed from {js_file.name}")
+            if js_file.name != "i18n.js":
+                used_keys.update(re.findall(r"I18n\.t\(\s*['\"]([a-zA-Z0-9_]+)['\"]", src))
+        self.assertTrue(
+            {"apps", "trash", "show_desktop", "new_window", "pin_to_bar", "unpin", "close", "minimized"}.issubset(used_keys),
+            f"Expected core i18n keys in sadeem-bar code, got: {sorted(used_keys)}",
+        )
+
+        if shutil.which("gjs") is None:
+            return
+
+        # 1. Direct gjs -m execution of i18n.js
+        direct = subprocess.run(["gjs", "-m", str(i18n_path)], capture_output=True, text=True, env=_gjs_env(), timeout=10)
+        self.assertEqual(direct.returncode, 0, f"gjs -m i18n.js failed: {direct.stderr}")
+
+        # 2. Full 18-language parity, key equality, RTL & mapping checks in live GJS
+        i18n_uri = "file://" + os.path.abspath(str(i18n_path))
+        used_keys_json = json.dumps(sorted(used_keys))
+        script = f"""
+import * as I18n from '{i18n_uri}';
+
+const expectedLangs = [
+    'en', 'ar', 'fr', 'es', 'de', 'tr', 'ru', 'pt', 'it', 'zh',
+    'hi', 'ur', 'ms', 'id', 'fa', 'ps', 'uz', 'tk',
+];
+if (I18n.SUPPORTED_LANGUAGES.length !== 18)
+    throw new Error('Expected 18 languages, got ' + I18n.SUPPORTED_LANGUAGES.length);
+for (const lang of expectedLangs) {{
+    if (!I18n.SUPPORTED_LANGUAGES.includes(lang) || !I18n.STRINGS[lang])
+        throw new Error('Missing language: ' + lang);
+}}
+const enKeys = Object.keys(I18n.STRINGS.en).sort();
+const usedKeys = {used_keys_json};
+for (const uk of usedKeys) {{
+    if (!enKeys.includes(uk))
+        throw new Error('Used key missing from en: ' + uk);
+}}
+for (const lang of expectedLangs) {{
+    const lKeys = Object.keys(I18n.STRINGS[lang]).sort();
+    if (JSON.stringify(lKeys) !== JSON.stringify(enKeys))
+        throw new Error(`Key parity mismatch in ${{lang}}`);
+    for (const k of enKeys) {{
+        const val = I18n.STRINGS[lang][k];
+        if (typeof val !== 'string' || !val.trim())
+            throw new Error(`Empty value for ${{lang}}.${{k}}`);
+    }}
+}}
+for (const rtl of ['ar', 'ur', 'fa', 'ps', 'he', 'prs', 'fa_AF', 'ps_AF.UTF-8', 'ur_PK']) {{
+    if (!I18n.isRtl(rtl))
+        throw new Error('Expected isRtl=true for ' + rtl);
+}}
+for (const ltr of ['en', 'fr', 'es', 'de', 'tr', 'ru', 'pt', 'it', 'zh', 'hi', 'ms', 'id', 'uz', 'tk']) {{
+    if (I18n.isRtl(ltr))
+        throw new Error('Expected isRtl=false for ' + ltr);
+}}
+if (I18n.t('show_desktop', 'prs') !== I18n.STRINGS.fa.show_desktop)
+    throw new Error('prs must map to fa in t()');
+if (I18n.t('show_desktop', 'fa_AF') !== I18n.STRINGS.fa.show_desktop)
+    throw new Error('fa_AF must map to fa in t()');
+print('BAR_I18N_18_OK:' + enKeys.length);
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+            tf.write(script)
+            tpath = tf.name
+        try:
+            res = subprocess.run(["gjs", "-m", tpath], capture_output=True, text=True, env=_gjs_env(), timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr + "\n" + res.stdout)
+            self.assertIn("BAR_I18N_18_OK:", res.stdout)
+        finally:
+            if os.path.exists(tpath):
+                os.unlink(tpath)
+
+        # 3. Environment variable resolution: LC_ALL, LC_MESSAGES, LANGUAGE, LANG, prs/fa_AF -> fa, fallback en
+        env_cases = [
+            ({"LC_ALL": "prs_AF.UTF-8"}, "fa", True),
+            ({"LC_ALL": "fa_AF.UTF-8"}, "fa", True),
+            ({"LC_ALL": "ps_AF.UTF-8"}, "ps", True),
+            ({"LC_ALL": "ur_PK.UTF-8"}, "ur", True),
+            ({"LC_ALL": "ar_SA.UTF-8"}, "ar", True),
+            ({"LC_MESSAGES": "uz_UZ@latin"}, "uz", False),
+            ({"LANGUAGE": "ja:prs:en", "LANG": "en_US.UTF-8"}, "fa", True),
+            ({"LANG": "tk_TM.UTF-8"}, "tk", False),
+            ({"LC_ALL": "xx_ZZ.UTF-8"}, "en", False),
+            ({"LC_ALL": "C"}, "en", False),
+        ]
+        probe = f"""
+import * as I18n from '{i18n_uri}';
+print(JSON.stringify({{ lang: I18n.getLang(), rtl: I18n.isRtl(), label: I18n.t('show_desktop') }}));
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+            tf.write(probe)
+            ppath = tf.name
+        try:
+            for overrides, exp_lang, exp_rtl in env_cases:
+                env = _gjs_env()
+                for k in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+                    env.pop(k, None)
+                env.update(overrides)
+                r = subprocess.run(["gjs", "-m", ppath], capture_output=True, text=True, env=env, timeout=10)
+                self.assertEqual(r.returncode, 0, f"Env case {overrides} failed: {r.stderr}")
+                out = json.loads(r.stdout.strip().splitlines()[-1])
+                self.assertEqual(out["lang"], exp_lang, f"Env {overrides} got {out}")
+                self.assertEqual(out["rtl"], exp_rtl, f"Env {overrides} RTL mismatch: {out}")
+                self.assertTrue(bool(out["label"].strip()))
+        finally:
+            if os.path.exists(ppath):
+                os.unlink(ppath)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 Name:           sadeem-bar
-Version:        %{?pkg_version}%{!?pkg_version:1.2.4}
+Version:        %{?pkg_version}%{!?pkg_version:1.2.5}
 Release:        1
 Summary:        Sadeem Bar — Native GNOME Shell Archipelago / Panel / Dock Extension
 License:        GPL-3.0-or-later
@@ -30,6 +30,7 @@ for f in \
   barContainer.js \
   barUtils.js \
   extension.js \
+  i18n.js \
   intellihide.js \
   metadata.json \
   panelManager.js \

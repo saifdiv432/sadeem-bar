@@ -18,6 +18,7 @@ import {
     resolveClickAction,
     resolveMiddleClickAction,
 } from './barUtils.js';
+import * as I18n from './i18n.js';
 
 export {
     computeBarGeometrySpecs,
@@ -27,25 +28,6 @@ export {
     resolveClickAction,
     resolveMiddleClickAction,
 };
-
-function isArabicUi() {
-    try {
-        for (const key of ['LC_ALL', 'LC_MESSAGES', 'LANGUAGE', 'LANG']) {
-            const val = GLib.getenv(key);
-            if (val) {
-                const code = val.split(':')[0].split('.')[0].split('_')[0].split('@')[0].toLowerCase();
-                if (code)
-                    return code === 'ar';
-            }
-        }
-        const langs = GLib.get_language_names?.() || [];
-        if (langs.length > 0 && typeof langs[0] === 'string')
-            return langs[0].toLowerCase().startsWith('ar');
-        return false;
-    } catch (_e) {
-        return false;
-    }
-}
 
 export class AppIconsBar {
     constructor(settings, containerBox, onMenuStateChanged = null, options = {}) {
@@ -137,15 +119,14 @@ export class AppIconsBar {
     }
 
     _labels() {
-        const ar = isArabicUi();
         return {
-            apps: ar ? 'التطبيقات' : 'Applications',
-            trash: ar ? 'سلة المهملات' : 'Trash',
-            showDesktop: ar ? 'إظهار سطح المكتب' : 'Show Desktop',
-            newWindow: ar ? 'نافذة جديدة' : 'New Window',
-            pin: ar ? 'تثبيت في الشريط' : 'Pin to Bar',
-            unpin: ar ? 'إلغاء التثبيت' : 'Unpin',
-            close: ar ? 'إغلاق' : 'Close',
+            apps: I18n.t('apps'),
+            trash: I18n.t('trash'),
+            showDesktop: I18n.t('show_desktop'),
+            newWindow: I18n.t('new_window'),
+            pin: I18n.t('pin_to_bar'),
+            unpin: I18n.t('unpin'),
+            close: I18n.t('close'),
         };
     }
 
@@ -353,7 +334,7 @@ export class AppIconsBar {
         if (srcIdx < 0)
             return { srcIdx: -1, targetPos: -1 };
 
-        const isRtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
+        const isRtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL || I18n.isRtl();
         let insertSlot = favEntries.length;
         for (let i = 0; i < favEntries.length; i++) {
             const box = favEntries[i].btn.get_allocation_box();

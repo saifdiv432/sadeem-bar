@@ -16,6 +16,7 @@ import {
     computeOuterPadding,
     computeSurfaceBorderCss,
 } from './barUtils.js';
+import * as I18n from './i18n.js';
 
 export {
     computeBarGeometrySpecs,
@@ -735,7 +736,8 @@ export class BarContainer {
         const floatingMargin = this._settings.get_int('floating-margin');
         const edgeGap = floating ? Math.max(0, Math.min(24, Math.round(floatingMargin || 0))) : 0;
         const isRtl = (this._chrome?.get_text_direction?.() === Clutter.TextDirection.RTL) ||
-            (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL);
+            (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL) ||
+            I18n.isRtl();
 
         let appsW = 0;
         try {
@@ -780,7 +782,8 @@ export class BarContainer {
         const floatingMargin = this._settings.get_int('floating-margin');
         const edgeGap = floating ? Math.max(0, Math.min(24, Math.round(floatingMargin || 0))) : 0;
         const isRtl = (this._chrome?.get_text_direction?.() === Clutter.TextDirection.RTL) ||
-            (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL);
+            (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL) ||
+            I18n.isRtl();
 
         let sysW = 0;
         try {

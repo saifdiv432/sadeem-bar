@@ -6,25 +6,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { computePreviewCloneSize } from './barUtils.js';
-
-function isArabicUi() {
-    try {
-        for (const key of ['LC_ALL', 'LC_MESSAGES', 'LANGUAGE', 'LANG']) {
-            const val = GLib.getenv(key);
-            if (val) {
-                const code = val.split(':')[0].split('.')[0].split('_')[0].split('@')[0].toLowerCase();
-                if (code)
-                    return code === 'ar';
-            }
-        }
-        const langs = GLib.get_language_names?.() || [];
-        if (langs.length > 0 && typeof langs[0] === 'string')
-            return langs[0].toLowerCase().startsWith('ar');
-        return false;
-    } catch (_e) {
-        return false;
-    }
-}
+import * as I18n from './i18n.js';
 
 export class WindowPreviewPopup {
     constructor({ settings, onStateChanged = null, getBarActor = null } = {}) {
@@ -593,11 +575,11 @@ export class WindowPreviewPopup {
         this._popup.remove_all_transitions?.();
         this._cardsBox.remove_all_transitions?.();
         this._clearWinSignals();
-        this._popup.set_text_direction(Clutter.get_default_text_direction());
+        this._popup.set_text_direction(I18n.isRtl() ? Clutter.TextDirection.RTL : Clutter.get_default_text_direction());
         this._cardsBox.destroy_all_children();
 
         const focusWin = global.display?.focus_window || null;
-        const minLabelText = isArabicUi() ? 'مصغّرة' : 'Minimized';
+        const minLabelText = I18n.t('minimized');
         for (const win of wins) {
             if (typeof win.connect === 'function') {
                 try {
