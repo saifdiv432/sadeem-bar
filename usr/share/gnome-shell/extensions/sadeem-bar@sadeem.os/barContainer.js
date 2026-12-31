@@ -202,6 +202,35 @@ export class BarContainer {
         return this._systemIsland;
     }
 
+    getSystemIslandPreferredWidth() {
+        if (!this._isAlive() || !this._systemIsland?.visible)
+            return 0;
+        let w = 0;
+        try {
+            const [, prefW] = this._systemIsland.get_preferred_width(-1);
+            if (Number.isFinite(prefW) && prefW > 0)
+                w = Math.round(prefW);
+        } catch (_e) {}
+        if (w <= 0)
+            w = Math.round(this._systemIsland.width || 0);
+        // Reserve a safe floor when primary system island is visible before first allocation
+        return Math.max(w, this._isPrimary ? 240 : 0);
+    }
+
+    getStartSlotPreferredWidth() {
+        if (!this._isAlive() || !this._startSlot?.visible || this._startHiddenWithAnchor)
+            return 0;
+        let w = 0;
+        try {
+            const [, prefW] = this._startSlot.get_preferred_width(-1);
+            if (Number.isFinite(prefW) && prefW > 0)
+                w = Math.round(prefW);
+        } catch (_e) {}
+        if (w <= 0)
+            w = Math.round(this._startSlot.width || 0);
+        return w;
+    }
+
     get trayExtContainer() {
         return this._trayExtBox;
     }
@@ -312,6 +341,21 @@ export class BarContainer {
                 this._systemIsland.translation_x = targetTx;
         });
         this._signals.push({ obj: this._rootRow, id: rowWidthId });
+        let lastSysW = -1;
+        const sysWidthId = this._systemIsland.connect('notify::width', () => {
+            if (!this._isAlive())
+                return;
+            const curW = Math.round(this._systemIsland.width || 0);
+            if (curW === lastSysW)
+                return;
+            lastSysW = curW;
+            if (typeof this._onGeometryChanged === 'function') {
+                try {
+                    this._onGeometryChanged();
+                } catch (_e) {}
+            }
+        });
+        this._signals.push({ obj: this._systemIsland, id: sysWidthId });
         // Switch workspaces when scrolling over empty bar area or apps island (system island untouched for volume scroll)
         for (const scrollActor of [this._panelSpacer, this._appsIsland]) {
             const scId = scrollActor.connect('scroll-event', (_a, event) => this._onBarScroll(event));

@@ -89,14 +89,17 @@ export default class SadeemBarExtension extends Extension {
             let secApps = null;
             secBar = new BarContainer(
                 this._settings,
-                () => secApps?.syncIconGeometries?.(),
+                () => {
+                    secApps?.reconcileOverflow?.();
+                    secApps?.syncIconGeometries?.();
+                },
                 { monitorIndex: i, isPrimary: false },
             );
             secApps = new AppIconsBar(
                 this._settings,
                 secBar.appsContainer,
                 (isOpen) => secIntellihide?.onMenuStateChanged?.(isOpen),
-                { windowPreviews: secPreview, monitorIndex: i, isPrimary: false },
+                { windowPreviews: secPreview, barContainer: secBar, monitorIndex: i, isPrimary: false },
             );
             secIntellihide = new IntellihideController({
                 settings: this._settings,
@@ -247,7 +250,10 @@ export default class SadeemBarExtension extends Extension {
 
         this._barContainer = new BarContainer(
             this._settings,
-            () => this._appIcons?.syncIconGeometries?.(),
+            () => {
+                this._appIcons?.reconcileOverflow?.();
+                this._appIcons?.syncIconGeometries?.();
+            },
             { monitorIndex: primaryIdx, isPrimary: true },
         );
         this._windowPreviews = new WindowPreviewPopup({
@@ -259,7 +265,7 @@ export default class SadeemBarExtension extends Extension {
             this._settings,
             this._barContainer.appsContainer,
             (isOpen, rec) => this._intellihide?.onMenuStateChanged?.(isOpen, rec),
-            { windowPreviews: this._windowPreviews, monitorIndex: primaryIdx, isPrimary: true },
+            { windowPreviews: this._windowPreviews, barContainer: this._barContainer, monitorIndex: primaryIdx, isPrimary: true },
         );
         this._intellihide = new IntellihideController({
             settings: this._settings,
@@ -422,6 +428,7 @@ export default class SadeemBarExtension extends Extension {
         this._appIcons.updateAppsButtonVisibility(this._panelManager.hasSadeemMenu);
         this._appIcons.updateIndicators();
         this._barContainer.updateLayout();
+        this._appIcons.reconcileOverflow();
         this._appIcons.syncIconGeometries();
         this._intellihide?.update(true);
 
@@ -430,6 +437,7 @@ export default class SadeemBarExtension extends Extension {
             sec.appIcons?.updateAppsButtonVisibility(false);
             sec.appIcons?.updateIndicators();
             sec.barContainer?.updateLayout();
+            sec.appIcons?.reconcileOverflow?.();
             sec.appIcons?.syncIconGeometries();
             sec.intellihide?.update(true);
         }

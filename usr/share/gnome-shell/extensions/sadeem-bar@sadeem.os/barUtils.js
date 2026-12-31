@@ -221,3 +221,84 @@ export function computeIndicatorSpecs(style, windowCount, isFocused) {
     }
     return dashes;
 }
+
+export function computeAdaptiveAppsFit({
+    monWidth = 1920,
+    layoutMode = 'islands',
+    floating = true,
+    floatingMargin = 8,
+    cornerPreset = 'pill',
+    requestedIconSize = 36,
+    minIconSize = 24,
+    appCount = 0,
+    systemWidth = 0,
+    fixedAppsChromeWidth = 0,
+    itemSpacing = 4,
+} = {}) {
+    const monW = Math.max(320, Math.round(Number(monWidth) || 1920));
+    const reqIcon = Math.max(24, Math.min(56, Math.round(Number(requestedIconSize) || 36)));
+    const minIcon = Math.max(20, Math.min(reqIcon, Math.round(Number(minIconSize) || 24)));
+    const count = Math.max(0, Math.round(Number(appCount) || 0));
+    const spacing = Math.max(0, Math.round(Number(itemSpacing) || 4));
+    const edgeMargin = computeEdgeMargin(floating, floatingMargin);
+    const maxRowWidth = Math.max(280, monW - Math.max(16, edgeMargin * 2));
+
+    const sysW = layoutMode === 'dock' ? 0 : Math.max(0, Math.round(Number(systemWidth) || 0));
+    const reservedSys = sysW > 0 ? (sysW + 12) : 0;
+    const fixedW = Math.max(0, Math.round(Number(fixedAppsChromeWidth) || 0));
+    const availAppsWidth = Math.max(0, maxRowWidth - reservedSys - fixedW);
+
+    const rowWidthFor = (visCount, hasOverflow, iconSz) => {
+        const btnW = iconSz + 12;
+        const slots = visCount + (hasOverflow ? 1 : 0);
+        const appsW = slots > 0 ? (slots * btnW + (slots - 1) * spacing) : 0;
+        return fixedW + appsW + reservedSys;
+    };
+
+    if (count === 0) {
+        return {
+            effectiveIconSize: reqIcon,
+            visibleCount: 0,
+            overflowCount: 0,
+            totalRowWidth: fixedW + reservedSys,
+        };
+    }
+
+    const fullWidth = rowWidthFor(count, false, reqIcon);
+    if (fullWidth <= maxRowWidth) {
+        return {
+            effectiveIconSize: reqIcon,
+            visibleCount: count,
+            overflowCount: 0,
+            totalRowWidth: fullWidth,
+        };
+    }
+
+    const maxBtnW = Math.floor((availAppsWidth + spacing) / count) - spacing;
+    const fitIcon = maxBtnW - 12;
+    if (fitIcon >= minIcon) {
+        const effIcon = Math.max(minIcon, Math.min(reqIcon, fitIcon));
+        return {
+            effectiveIconSize: effIcon,
+            visibleCount: count,
+            overflowCount: 0,
+            totalRowWidth: rowWidthFor(count, false, effIcon),
+        };
+    }
+
+    // Even at minIcon, all apps do not fit: keep minIcon and reserve 1 slot for the overflow button
+    const minBtnW = minIcon + 12;
+    let visCount = Math.max(
+        0,
+        Math.min(count - 1, Math.floor((availAppsWidth - minBtnW) / (minBtnW + spacing))),
+    );
+    while (visCount > 0 && rowWidthFor(visCount, true, minIcon) > maxRowWidth)
+        visCount -= 1;
+
+    return {
+        effectiveIconSize: minIcon,
+        visibleCount: visCount,
+        overflowCount: count - visCount,
+        totalRowWidth: rowWidthFor(visCount, true, minIcon),
+    };
+}

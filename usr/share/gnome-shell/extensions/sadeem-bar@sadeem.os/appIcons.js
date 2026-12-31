@@ -11,6 +11,7 @@ import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {
+    computeAdaptiveAppsFit,
     computeBarGeometrySpecs,
     computeEffectivePosition,
     computeIndicatorSpecs,
@@ -21,6 +22,7 @@ import {
 import * as I18n from './i18n.js';
 
 export {
+    computeAdaptiveAppsFit,
     computeBarGeometrySpecs,
     computeEffectivePosition,
     computeIndicatorSpecs,
@@ -36,6 +38,7 @@ export class AppIconsBar {
         this._onMenuStateChanged = onMenuStateChanged;
         const primaryIdx = Main.layoutManager?.primaryIndex ?? 0;
         this._windowPreviews = options?.windowPreviews || null;
+        this._barContainer = options?.barContainer || null;
         this._monitorIndex = Number.isInteger(options?.monitorIndex) ? options.monitorIndex : primaryIdx;
         this._isPrimary = options?.isPrimary !== undefined
             ? Boolean(options.isPrimary)
@@ -56,6 +59,8 @@ export class AppIconsBar {
         this._lastScrollUs = 0;
         this._menuManager = null;
         this._entries = [];
+        this._overflowEntries = [];
+        this._effectiveIconSize = null;
         this._lastSignature = '';
         this._rebuildTimerId = 0;
         this._hasSadeemMenu = false;
@@ -69,6 +74,7 @@ export class AppIconsBar {
         this._tooltip = null;
         this._appsBtn = null;
         this._appsBox = null;
+        this._overflowBtn = null;
         this._sep = null;
         this._utilBox = null;
 
@@ -127,6 +133,7 @@ export class AppIconsBar {
             pin: I18n.t('pin_to_bar'),
             unpin: I18n.t('unpin'),
             close: I18n.t('close'),
+            moreApps: I18n.t('more_apps'),
         };
     }
 
@@ -309,6 +316,25 @@ export class AppIconsBar {
         });
         this._signals.push({ obj: this._appsBox, id: allocId });
 
+        this._overflowBtn = new St.Button({
+            style_class: 'sadeem-bar-util-btn sadeem-bar-overflow-btn',
+            style: btnStyle,
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+            button_mask: St.ButtonMask.PRIMARY,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._overflowBtn.set_child(new St.Icon({
+            icon_name: 'view-more-horizontal-symbolic',
+            icon_size: specs.utilIconSize,
+        }));
+        this._overflowBtn.connect('clicked', () => {
+            this._openOverflowMenu();
+        });
+        this._attachTooltip(this._overflowBtn, () => this._labels().moreApps);
+
         this._sep = new St.Widget({
             style_class: 'sadeem-bar-sep',
             y_align: Clutter.ActorAlign.CENTER,
@@ -322,6 +348,7 @@ export class AppIconsBar {
 
         this._container.add_child(this._appsBtn);
         this._container.add_child(this._appsBox);
+        this._container.add_child(this._overflowBtn);
         this._container.add_child(this._sep);
         this._container.add_child(this._utilBox);
     }
@@ -773,6 +800,143 @@ export class AppIconsBar {
         menu.toggle();
     }
 
+    _openOverflowMenu() {
+        if (this._destroyed || !this._overflowBtn || this._overflowEntries.length === 0)
+            return;
+        this.hideTooltip();
+        this._windowPreviews?.hideImmediate?.();
+        this._clearMenus();
+
+        const side = this._effectivePosition() === 'top' ? St.Side.TOP : St.Side.BOTTOM;
+        const menu = new PopupMenu.PopupMenu(this._overflowBtn, 0.5, side);
+        if (this._menuManager)
+            this._menuManager.addMenu(menu);
+        Main.uiGroup?.add_child(menu.actor);
+        menu.actor.hide();
+        this._menus.push(menu);
+
+        menu.connect('open-state-changed', (_m, isOpen) => {
+            if (this._destroyed)
+                return;
+            if (typeof this._onMenuStateChanged === 'function')
+                this._onMenuStateChanged(Boolean(isOpen));
+            if (!isOpen) {
+                let idleId = 0;
+                idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    this._menuDestroyIdleIds.delete(idleId);
+                    if (this._destroyed)
+                        return GLib.SOURCE_REMOVE;
+                    this._destroyMenu(menu);
+                    return GLib.SOURCE_REMOVE;
+                });
+                this._menuDestroyIdleIds.add(idleId);
+            }
+        });
+
+        for (const entry of this._overflowEntries) {
+            const app = entry.app;
+            const wins = this._getSortedAppWindows(app);
+            const item = new PopupMenu.PopupBaseMenuItem();
+            const row = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                style: 'spacing: 10px;',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            row.add_child(app.create_icon_texture(20));
+            row.add_child(new St.Label({
+                text: wins.length > 0 ? `${app.get_name()} •` : app.get_name(),
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            item.add_child(row);
+            item.connect('activate', () => {
+                const curWins = this._getSortedAppWindows(app);
+                if (curWins[0])
+                    Main.activateWindow(curWins[0]);
+                else
+                    app.activate();
+            });
+            menu.addMenuItem(item);
+        }
+
+        menu.toggle();
+    }
+
+    reconcileOverflow() {
+        if (this._destroyed)
+            return;
+        const mon = this._getMonitor();
+        const monWidth = mon?.width || 1920;
+        const layoutMode = this._settings.get_string('layout-mode');
+        const floating = this._settings.get_boolean('floating');
+        const floatingMargin = this._settings.get_int('floating-margin');
+        const cornerPreset = this._settings.get_string('corner-radius-preset');
+        const requestedIconSize = this._settings.get_int('icon-size');
+        const barSpecs = this._specs();
+
+        const systemWidth = (layoutMode === 'dock' || !this._isPrimary)
+            ? 0
+            : (this._barContainer?.getSystemIslandPreferredWidth?.() ?? 240);
+        const startW = this._barContainer?.getStartSlotPreferredWidth?.() || 0;
+        const appsBtnW = this._appsBtn?.visible ? (barSpecs.buttonWidth + 4) : 0;
+        const sepW = this._sep?.visible ? 13 : 0;
+        const utilCount = this._utilBox?.visible ? (this._utilBox.get_n_children?.() || 0) : 0;
+        const utilW = utilCount * (barSpecs.buttonWidth + 4);
+        const fixedAppsChromeWidth = (barSpecs.islandHPad * 2) + 2 + startW + appsBtnW + sepW + utilW + 12;
+
+        const fit = computeAdaptiveAppsFit({
+            monWidth,
+            layoutMode,
+            floating,
+            floatingMargin,
+            cornerPreset,
+            requestedIconSize,
+            minIconSize: 24,
+            appCount: this._entries.length,
+            systemWidth,
+            fixedAppsChromeWidth,
+            itemSpacing: 4,
+        });
+
+        this._effectiveIconSize = fit.effectiveIconSize;
+        const effSpecs = computeBarGeometrySpecs(fit.effectiveIconSize, cornerPreset);
+        const innerRadius = computeInnerButtonRadius(
+            cornerPreset,
+            this._settings.get_int('corner-radius-custom'),
+            layoutMode,
+            floating,
+            barSpecs.barHeight,
+            effSpecs.buttonSize,
+        );
+        const btnStyle = this._buttonStyle(effSpecs, innerRadius);
+        const binStyle = `width: ${effSpecs.iconSize}px; height: ${effSpecs.iconSize}px;`;
+
+        for (let i = 0; i < this._entries.length; i++) {
+            const entry = this._entries[i];
+            const shouldShow = i < fit.visibleCount;
+            if (entry.btn.visible !== shouldShow)
+                entry.btn.visible = shouldShow;
+            if (shouldShow && entry._appliedIconSize !== effSpecs.iconSize) {
+                entry._appliedIconSize = effSpecs.iconSize;
+                entry.btn.set_style(btnStyle);
+                entry.iconBin.set_style(binStyle);
+                entry.iconBin.set_child(entry.app.create_icon_texture(effSpecs.iconSize));
+            }
+        }
+
+        this._overflowEntries = this._entries.slice(fit.visibleCount);
+        if (this._overflowBtn) {
+            const hasOverflow = this._overflowEntries.length > 0;
+            this._overflowBtn.visible = hasOverflow;
+            if (hasOverflow) {
+                this._overflowBtn.set_style(btnStyle);
+                this._overflowBtn.set_accessible_name(`${this._labels().moreApps} (${this._overflowEntries.length})`);
+                const ico = this._overflowBtn.get_child();
+                if (ico && 'icon_size' in ico)
+                    ico.icon_size = effSpecs.utilIconSize;
+            }
+        }
+    }
+
     _renderIndicatorBox(entry, focusApp, indStyle, position) {
         const wins = this._getSortedAppWindows(entry.app);
         const isFocused = focusApp === entry.app;
@@ -864,7 +1028,7 @@ export class AppIconsBar {
 
         btn.set_child(stack);
 
-        const entry = { app, isFavorite, btn, stack, topSpacer, iconBin, indBox };
+        const entry = { app, isFavorite, btn, stack, topSpacer, iconBin, indBox, _appliedIconSize: specs.iconSize };
         this._renderIndicatorBox(entry, focusApp, indStyle, position);
         this._attachAppHover(btn, app);
 
@@ -1045,6 +1209,7 @@ export class AppIconsBar {
             this._appsBox.add_child(entry.btn);
         }
 
+        this.reconcileOverflow();
         this.syncIconGeometries();
     }
 
@@ -1078,6 +1243,7 @@ export class AppIconsBar {
             if (typeof child.set_style === 'function')
                 child.set_style(btnStyle);
         }
+        this.reconcileOverflow();
     }
 
     updateIconSizes() {
@@ -1089,6 +1255,7 @@ export class AppIconsBar {
         const binStyle = `width: ${specs.iconSize}px; height: ${specs.iconSize}px;`;
 
         for (const entry of this._entries) {
+            entry._appliedIconSize = specs.iconSize;
             entry.btn.set_style(btnStyle);
             entry.iconBin.set_style(binStyle);
             entry.iconBin.set_child(entry.app.create_icon_texture(specs.iconSize));
@@ -1101,6 +1268,7 @@ export class AppIconsBar {
                 ico.icon_size = specs.utilIconSize;
         }
         this.updateUtilities();
+        this.reconcileOverflow();
         this.syncIconGeometries();
     }
 
@@ -1112,6 +1280,7 @@ export class AppIconsBar {
             // Hide default 9-dots launcher whenever Sadeem Menu is active (in bar OR top panel in Dock mode)
             this._appsBtn.visible = !this._hasSadeemMenu && this._settings.get_boolean('show-apps-button');
         }
+        this.reconcileOverflow();
         this.syncIconGeometries();
     }
 
@@ -1206,6 +1375,7 @@ export class AppIconsBar {
         const hasUtils = showTrash || showDesktop;
         this._utilBox.visible = hasUtils;
         this._sep.visible = hasUtils;
+        this.reconcileOverflow();
         this.syncIconGeometries();
     }
 

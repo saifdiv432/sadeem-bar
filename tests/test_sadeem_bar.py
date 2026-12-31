@@ -990,6 +990,113 @@ print(JSON.stringify({{ lang: I18n.getLang(), rtl: I18n.isRtl(), label: I18n.t('
             if os.path.exists(ppath):
                 os.unlink(ppath)
 
+    def test_adaptive_apps_overflow_keeps_system_island_on_screen(self):
+        utils_uri = "file://" + os.path.abspath(os.path.join(EXT_DIR, "barUtils.js"))
+        script = f"""
+import * as U from '{utils_uri}';
+
+if (typeof U.computeAdaptiveAppsFit !== 'function')
+    throw new Error('computeAdaptiveAppsFit missing from barUtils.js');
+
+const assertFit = (label, params, check) => {{
+    const res = U.computeAdaptiveAppsFit(params);
+    if (!res || typeof res.effectiveIconSize !== 'number')
+        throw new Error(label + ': invalid result ' + JSON.stringify(res));
+    if (res.totalRowWidth > params.monWidth)
+        throw new Error(label + ': overflowed monitor width! totalRowWidth=' + res.totalRowWidth + ' > ' + params.monWidth);
+    if (res.visibleCount + res.overflowCount !== params.appCount)
+        throw new Error(label + ': count mismatch ' + JSON.stringify(res));
+    if (res.effectiveIconSize < (params.minIconSize ?? 24) || res.effectiveIconSize > params.requestedIconSize)
+        throw new Error(label + ': icon size out of bounds ' + JSON.stringify(res));
+    check(res);
+}};
+
+// 1. Normal desktop (1920x1080, 6 apps at 36px): no shrink, no overflow
+assertFit('normal-1920', {{
+    monWidth: 1920, layoutMode: 'islands', floating: true, floatingMargin: 8,
+    cornerPreset: 'pill', requestedIconSize: 36, appCount: 6,
+    systemWidth: 280, fixedAppsChromeWidth: 130,
+}}, (r) => {{
+    if (r.effectiveIconSize !== 36 || r.visibleCount !== 6 || r.overflowCount !== 0)
+        throw new Error('normal-1920 should not shrink or overflow: ' + JSON.stringify(r));
+}});
+
+// 2. Audit case: 1280x800, 14 apps at max icon size 56px -> shrinks, keeps all 14 + system island on screen
+assertFit('1280-14-max', {{
+    monWidth: 1280, layoutMode: 'islands', floating: true, floatingMargin: 8,
+    cornerPreset: 'pill', requestedIconSize: 56, appCount: 14,
+    systemWidth: 280, fixedAppsChromeWidth: 130,
+}}, (r) => {{
+    if (r.effectiveIconSize >= 56 || r.effectiveIconSize < 24)
+        throw new Error('1280-14-max should shrink below 56px: ' + JSON.stringify(r));
+    if (r.visibleCount !== 14 || r.overflowCount !== 0)
+        throw new Error('1280-14-max should still fit all 14 after shrinking: ' + JSON.stringify(r));
+}});
+
+// 3. Audit case: 1280x800, 30 apps in islands & panel -> shrinks to 24px + overflow button, system stays on screen
+for (const mode of ['islands', 'panel']) {{
+    assertFit('1280-30-' + mode, {{
+        monWidth: 1280, layoutMode: mode, floating: true, floatingMargin: 8,
+        cornerPreset: 'pill', requestedIconSize: 36, appCount: 30,
+        systemWidth: 280, fixedAppsChromeWidth: 130,
+    }}, (r) => {{
+        if (r.effectiveIconSize !== 24)
+            throw new Error('1280-30-' + mode + ' should shrink to 24px: ' + JSON.stringify(r));
+        if (r.overflowCount <= 0 || r.visibleCount <= 0)
+            throw new Error('1280-30-' + mode + ' should overflow cleanly: ' + JSON.stringify(r));
+    }});
+}}
+
+// 4. Audit case: 1024x600, 12 apps at 36px & 25 apps at 56px -> system stays on screen
+assertFit('1024-12-default', {{
+    monWidth: 1024, layoutMode: 'islands', floating: true, floatingMargin: 8,
+    cornerPreset: 'pill', requestedIconSize: 36, appCount: 12,
+    systemWidth: 280, fixedAppsChromeWidth: 130,
+}}, (r) => {{
+    if (r.effectiveIconSize >= 36)
+        throw new Error('1024-12-default should shrink to keep system island visible: ' + JSON.stringify(r));
+}});
+
+assertFit('1024-25-max', {{
+    monWidth: 1024, layoutMode: 'panel', floating: false, floatingMargin: 0,
+    cornerPreset: 'pill', requestedIconSize: 56, appCount: 25,
+    systemWidth: 280, fixedAppsChromeWidth: 130,
+}}, (r) => {{
+    if (r.effectiveIconSize !== 24 || r.overflowCount <= 0)
+        throw new Error('1024-25-max should shrink to 24px and overflow: ' + JSON.stringify(r));
+}});
+
+// 5. Audit case: Dock mode with 30 apps at 56px on 1280x800 -> shrinks & overflows, never clips off-screen
+assertFit('dock-1280-30', {{
+    monWidth: 1280, layoutMode: 'dock', floating: true, floatingMargin: 8,
+    cornerPreset: 'pill', requestedIconSize: 56, appCount: 30,
+    systemWidth: 0, fixedAppsChromeWidth: 90,
+}}, (r) => {{
+    if (r.effectiveIconSize !== 24 || r.overflowCount <= 0)
+        throw new Error('dock-1280-30 should shrink to 24px and overflow: ' + JSON.stringify(r));
+}});
+
+print('OVERFLOW_FIT_OK');
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+            tf.write(script)
+            tpath = tf.name
+        try:
+            res = subprocess.run(["gjs", "-m", tpath], capture_output=True, text=True, env=_gjs_env(), timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr + "\n" + res.stdout)
+            self.assertIn("OVERFLOW_FIT_OK", res.stdout)
+        finally:
+            if os.path.exists(tpath):
+                os.unlink(tpath)
+
+        with open(os.path.join(EXT_DIR, "appIcons.js"), "r", encoding="utf-8") as f:
+            app_js = f.read()
+        self.assertIn("computeAdaptiveAppsFit", app_js)
+        self.assertIn("reconcileOverflow", app_js)
+        self.assertIn("_overflowBtn", app_js)
+        self.assertIn("_openOverflowMenu", app_js)
+        self.assertIn("I18n.t('more_apps')", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,7 @@ export const STRINGS = {
         unpin: 'Unpin',
         close: 'Close',
         minimized: 'Minimized',
+        more_apps: 'More Apps',
     },
     ar: {
         apps: 'التطبيقات',
@@ -30,6 +31,7 @@ export const STRINGS = {
         unpin: 'إلغاء التثبيت',
         close: 'إغلاق',
         minimized: 'مصغّرة',
+        more_apps: 'المزيد من التطبيقات',
     },
     fr: {
         apps: 'Applications',
@@ -40,6 +42,7 @@ export const STRINGS = {
         unpin: 'Désépingler',
         close: 'Fermer',
         minimized: 'Réduite',
+        more_apps: 'Plus d’applications',
     },
     es: {
         apps: 'Aplicaciones',
@@ -50,6 +53,7 @@ export const STRINGS = {
         unpin: 'Desfijar',
         close: 'Cerrar',
         minimized: 'Minimizada',
+        more_apps: 'Más aplicaciones',
     },
     de: {
         apps: 'Anwendungen',
@@ -60,6 +64,7 @@ export const STRINGS = {
         unpin: 'Lösen',
         close: 'Schließen',
         minimized: 'Minimiert',
+        more_apps: 'Weitere Anwendungen',
     },
     tr: {
         apps: 'Uygulamalar',
@@ -70,6 +75,7 @@ export const STRINGS = {
         unpin: 'Sabitlemeyi Kaldır',
         close: 'Kapat',
         minimized: 'Simge Durumunda',
+        more_apps: 'Diğer Uygulamalar',
     },
     ru: {
         apps: 'Приложения',
@@ -80,6 +86,7 @@ export const STRINGS = {
         unpin: 'Открепить',
         close: 'Закрыть',
         minimized: 'Свёрнуто',
+        more_apps: 'Ещё приложения',
     },
     pt: {
         apps: 'Aplicações',
@@ -90,6 +97,7 @@ export const STRINGS = {
         unpin: 'Desafixar',
         close: 'Fechar',
         minimized: 'Minimizada',
+        more_apps: 'Mais aplicações',
     },
     it: {
         apps: 'Applicazioni',
@@ -100,6 +108,7 @@ export const STRINGS = {
         unpin: 'Rimuovi',
         close: 'Chiudi',
         minimized: 'Ridotta a icona',
+        more_apps: 'Altre applicazioni',
     },
     zh: {
         apps: '应用程序',
@@ -110,6 +119,7 @@ export const STRINGS = {
         unpin: '取消固定',
         close: '关闭',
         minimized: '已最小化',
+        more_apps: '更多应用',
     },
     hi: {
         apps: 'ऐप्लिकेशन',
@@ -120,6 +130,7 @@ export const STRINGS = {
         unpin: 'अनपिन करें',
         close: 'बंद करें',
         minimized: 'मिनीमाइज़ किया गया',
+        more_apps: 'और ऐप्लिकेशन',
     },
     ur: {
         apps: 'ایپلیکیشنز',
@@ -130,6 +141,7 @@ export const STRINGS = {
         unpin: 'پن ہٹائیں',
         close: 'بند کریں',
         minimized: 'چھوٹی کی گئی',
+        more_apps: 'مزید ایپس',
     },
     ms: {
         apps: 'Aplikasi',
@@ -140,6 +152,7 @@ export const STRINGS = {
         unpin: 'Nyahsemat',
         close: 'Tutup',
         minimized: 'Diminimumkan',
+        more_apps: 'Lagi Aplikasi',
     },
     id: {
         apps: 'Aplikasi',
@@ -150,6 +163,7 @@ export const STRINGS = {
         unpin: 'Lepas Sematan',
         close: 'Tutup',
         minimized: 'Diminimalkan',
+        more_apps: 'Aplikasi Lainnya',
     },
     fa: {
         apps: 'برنامه‌ها',
@@ -160,6 +174,7 @@ export const STRINGS = {
         unpin: 'برداشتن سنجاق',
         close: 'بستن',
         minimized: 'کوچک‌شده',
+        more_apps: 'برنامه‌های بیشتر',
     },
     ps: {
         apps: 'کاریالونه',
@@ -170,6 +185,7 @@ export const STRINGS = {
         unpin: 'له پټې لرې کول',
         close: 'بندول',
         minimized: 'کوچنۍ شوې',
+        more_apps: 'نور کاریالونه',
     },
     uz: {
         apps: 'Ilovalar',
@@ -180,6 +196,7 @@ export const STRINGS = {
         unpin: 'Paneldan olib tashlash',
         close: 'Yopish',
         minimized: 'Yigʻilgan',
+        more_apps: 'Boshqa ilovalar',
     },
     tk: {
         apps: 'Programmalar',
@@ -190,6 +207,7 @@ export const STRINGS = {
         unpin: 'Berkitmäni aýyrmak',
         close: 'Ýapmak',
         minimized: 'Kiçeldilen',
+        more_apps: 'Beýleki programmalar',
     },
 };
 
