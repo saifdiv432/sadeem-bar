@@ -522,7 +522,9 @@ export class IntellihideController {
         if (visMode === 'autohide') {
             windowWantsHide = true;
         } else if (visMode === 'dodge-maximized') {
-            windowWantsHide = hasMaximized;
+            windowWantsHide = hasMaximized || Boolean(barRect && interesting.some((w) =>
+                w.maximized_vertically && doesRectOverlapBar(w.get_frame_rect?.(), barRect, 0)
+            ));
         } else if (visMode === 'dodge-active') {
             const focusWin = global.display?.focus_window;
             if (focusWin && interesting.includes(focusWin)) {
