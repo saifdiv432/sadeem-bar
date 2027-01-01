@@ -20,6 +20,7 @@ import {
     resolveMiddleClickAction,
 } from './barUtils.js';
 import * as I18n from './i18n.js';
+import * as Motion from './motion.js';
 
 export {
     computeAdaptiveAppsFit,
@@ -59,10 +60,14 @@ export class AppIconsBar {
         this._lastScrollUs = 0;
         this._menuManager = null;
         this._entries = [];
+        this._entryMap = new Map();
+        this._exitingEntries = new Map();
         this._overflowEntries = [];
         this._effectiveIconSize = null;
         this._lastSignature = '';
         this._rebuildTimerId = 0;
+        this._flipIdleId = 0;
+        this._hasInitialIcons = false;
         this._hasSadeemMenu = false;
         this._destroyed = false;
 
@@ -1163,23 +1168,38 @@ export class AppIconsBar {
             return Clutter.EVENT_PROPAGATE;
         });
 
-        if (isFavorite && !app.is_window_backed()) {
-            btn._delegate = {
-                sadeemBarFavorite: true,
-                app,
-                getDragActor: () => app.create_icon_texture(this._specs().iconSize),
-                getDragActorSource: () => iconBin,
-            };
-            try {
-                const draggable = DND.makeDraggable(btn, { dragActorOpacity: 210 });
-                draggable?.connect?.('drag-begin', () => {
-                    this.hideTooltip();
-                    this._windowPreviews?.hideImmediate?.();
-                });
-            } catch (_e) {}
-        }
+        if (isFavorite && !app.is_window_backed())
+            this._attachFavoriteDnd(btn, app, iconBin);
 
         return entry;
+    }
+
+    _attachFavoriteDnd(btn, app, iconBin) {
+        if (btn._sadeemDragAttached)
+            return;
+        btn._sadeemDragAttached = true;
+        btn._delegate = {
+            sadeemBarFavorite: true,
+            app,
+            getDragActor: () => app.create_icon_texture(this._specs().iconSize),
+            getDragActorSource: () => iconBin,
+        };
+        try {
+            const draggable = DND.makeDraggable(btn, { dragActorOpacity: 210 });
+            draggable?.connect?.('drag-begin', () => {
+                this.hideTooltip();
+                this._windowPreviews?.hideImmediate?.();
+            });
+        } catch (_e) {}
+    }
+
+    _cancelFlipIdle() {
+        if (this._flipIdleId) {
+            try {
+                GLib.source_remove(this._flipIdleId);
+            } catch (_e) {}
+            this._flipIdleId = 0;
+        }
     }
 
     _rebuildIcons(appsList = null, sig = null) {
@@ -1189,8 +1209,7 @@ export class AppIconsBar {
         this.hideTooltip();
         this._windowPreviews?.hideImmediate?.();
         this._clearMenus();
-        this._entries = [];
-        this._appsBox.destroy_all_children();
+        this._cancelFlipIdle();
 
         const apps = appsList || this._collectApps();
         this._lastSignature = sig !== null
@@ -1202,15 +1221,131 @@ export class AppIconsBar {
         const indStyle = this._settings.get_string('indicator-style');
         const position = this._effectivePosition();
         const focusApp = Shell.WindowTracker.get_default()?.focus_app || null;
+        const animateChanges = this._hasInitialIcons && Motion.isMotionEnabled();
 
-        for (const { app, isFavorite } of apps) {
-            const entry = this._createAppEntry(app, isFavorite, focusApp, specs, innerRadius, indStyle, position);
-            this._entries.push(entry);
-            this._appsBox.add_child(entry.btn);
+        // Capture old visual X positions of currently live entries before keyed mutation (for FLIP slide)
+        const prevPositions = new Map();
+        const prevKeys = [];
+        for (const entry of this._entries) {
+            const key = entry.app.get_id();
+            prevKeys.push(key);
+            if (entry.btn && !entry.btn.is_destroyed?.() && entry.btn.mapped) {
+                const bx = Number.isFinite(entry.btn.x) ? entry.btn.x : 0;
+                const tx = Number.isFinite(entry.btn.translation_x) ? entry.btn.translation_x : 0;
+                prevPositions.set(key, bx + tx);
+            }
         }
 
+        const nextKeys = apps.map((e) => e.app.get_id());
+        const diff = Motion.reconcileKeyedList(prevKeys, nextKeys);
+        const addedSet = new Set(diff.added);
+
+        // Snapshot island width on independent background layer before mutating children
+        if (animateChanges)
+            this._barContainer?.beginAppsIslandWidthMorph?.();
+
+        // 1. Shrink and destroy removed entries smoothly via keyed reconciliation
+        for (const remKey of diff.removed) {
+            const entry = this._entryMap.get(remKey);
+            this._entryMap.delete(remKey);
+            if (!entry?.btn || entry.btn.is_destroyed?.())
+                continue;
+            const btn = entry.btn;
+            this._exitingEntries.set(remKey, entry);
+            Motion.animateIconRemove(btn, () => {
+                if (this._exitingEntries.get(remKey) !== entry)
+                    return;
+                this._exitingEntries.delete(remKey);
+                if (!btn.is_destroyed?.()) {
+                    try {
+                        if (btn.get_parent() === this._appsBox)
+                            this._appsBox.remove_child(btn);
+                        btn.destroy();
+                    } catch (_e) {}
+                }
+                if (!this._destroyed)
+                    this.syncIconGeometries();
+            }, !animateChanges);
+        }
+
+        // 2. Reconcile kept, rescued, and newly added entries in exact target order
+        const nextEntries = [];
+        for (let i = 0; i < apps.length; i++) {
+            const { app, isFavorite } = apps[i];
+            const key = app.get_id();
+            let entry = this._entryMap.get(key) || null;
+            let rescued = false;
+
+            if (!entry && this._exitingEntries.has(key)) {
+                entry = this._exitingEntries.get(key);
+                this._exitingEntries.delete(key);
+                rescued = true;
+            }
+
+            if (entry && entry.btn && !entry.btn.is_destroyed?.()) {
+                entry.app = app;
+                entry.isFavorite = isFavorite;
+                if (isFavorite && !app.is_window_backed())
+                    this._attachFavoriteDnd(entry.btn, app, entry.iconBin);
+                this._renderIndicatorBox(entry, focusApp, indStyle, position);
+                if (rescued) {
+                    entry.btn.reactive = true;
+                    Motion.animateShow(entry.btn, { scale_x: 1.0, scale_y: 1.0, opacity: 255 }, {
+                        immediate: !animateChanges,
+                    });
+                }
+                if (entry.btn.get_parent() !== this._appsBox)
+                    this._appsBox.add_child(entry.btn);
+                this._appsBox.set_child_at_index(entry.btn, i);
+            } else {
+                entry = this._createAppEntry(app, isFavorite, focusApp, specs, innerRadius, indStyle, position);
+                this._appsBox.insert_child_at_index(entry.btn, i);
+                if (addedSet.has(key))
+                    Motion.animateIconAdd(entry.btn, !animateChanges);
+            }
+
+            this._entryMap.set(key, entry);
+            nextEntries.push(entry);
+        }
+
+        this._entries = nextEntries;
+        this._hasInitialIcons = true;
+
         this.reconcileOverflow();
-        this.syncIconGeometries();
+
+        // 3. After one layout pass, FLIP-slide kept entries & morph independent island background width
+        if (animateChanges) {
+            this._flipIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._flipIdleId = 0;
+                if (this._destroyed)
+                    return GLib.SOURCE_REMOVE;
+
+                const nextPositions = new Map();
+                for (const entry of this._entries) {
+                    const key = entry.app.get_id();
+                    if (addedSet.has(key))
+                        continue;
+                    if (entry.btn && !entry.btn.is_destroyed?.() && entry.btn.visible && entry.btn.mapped)
+                        nextPositions.set(key, Number.isFinite(entry.btn.x) ? entry.btn.x : 0);
+                }
+
+                const deltas = Motion.computeFlipDeltas(prevPositions, nextPositions);
+                for (const [key, dx] of deltas.entries()) {
+                    const entry = this._entryMap.get(key);
+                    if (!entry?.btn || entry.btn.is_destroyed?.())
+                        continue;
+                    entry.btn.remove_all_transitions?.();
+                    entry.btn.translation_x = dx;
+                    Motion.animateMorph(entry.btn, { translation_x: 0 });
+                }
+
+                this._barContainer?.commitAppsIslandWidthMorph?.();
+                this.syncIconGeometries();
+                return GLib.SOURCE_REMOVE;
+            });
+        } else {
+            this.syncIconGeometries();
+        }
     }
 
     updateIndicators() {
@@ -1386,6 +1521,7 @@ export class AppIconsBar {
 
         this.hideTooltip();
         this._windowPreviews?.hideImmediate?.();
+        this._cancelFlipIdle();
         if (this._rebuildTimerId) {
             try {
                 GLib.source_remove(this._rebuildTimerId);
@@ -1438,6 +1574,15 @@ export class AppIconsBar {
         this._signals = [];
 
         this._clearAllIconGeometries();
+        for (const entry of this._exitingEntries.values()) {
+            try {
+                entry?.btn?.remove_all_transitions?.();
+                if (entry?.btn && !entry.btn.is_destroyed?.())
+                    entry.btn.destroy();
+            } catch (_e) {}
+        }
+        this._exitingEntries.clear();
+        this._entryMap.clear();
         this._entries = [];
 
         if (this._tooltip) {

@@ -33,6 +33,7 @@ for f in \
   i18n.js \
   intellihide.js \
   metadata.json \
+  motion.js \
   panelManager.js \
   stylesheet.css \
   windowPreviews.js

@@ -1097,6 +1097,137 @@ print('OVERFLOW_FIT_OK');
         self.assertIn("_openOverflowMenu", app_js)
         self.assertIn("I18n.t('more_apps')", app_js)
 
+    def test_phase_d1_unified_motion_keyed_icons_and_bg_layers(self):
+        motion_path = os.path.join(EXT_DIR, "motion.js")
+        self.assertTrue(os.path.isfile(motion_path), "motion.js must exist in sadeem-bar")
+
+        with open(os.path.join(REPO_ROOT, "sadeem-bar.spec"), "r", encoding="utf-8") as f:
+            self.assertIn("motion.js", f.read(), "sadeem-bar.spec must package motion.js")
+
+        with open(os.path.join(EXT_DIR, "appIcons.js"), "r", encoding="utf-8") as f:
+            ai_src = f.read()
+        rebuild_fn = ai_src.split("_rebuildIcons(appsList", 1)[1].split("updateIndicators()", 1)[0]
+        self.assertNotIn("destroy_all_children", rebuild_fn, "_rebuildIcons must use keyed reconciliation, not destroy_all_children")
+        for tok in (
+            "Motion.reconcileKeyedList",
+            "Motion.animateIconAdd",
+            "Motion.animateIconRemove",
+            "Motion.computeFlipDeltas",
+            "Motion.animateMorph",
+            "beginAppsIslandWidthMorph",
+            "commitAppsIslandWidthMorph",
+            "_entryMap",
+            "_exitingEntries",
+        ):
+            self.assertIn(tok, rebuild_fn, f"Missing keyed motion token {tok} in _rebuildIcons")
+
+        with open(os.path.join(EXT_DIR, "barContainer.js"), "r", encoding="utf-8") as f:
+            bc_src = f.read()
+        for tok in (
+            "import * as Motion from './motion.js'",
+            "_appsBgLayer",
+            "_systemBgLayer",
+            "beginAppsIslandWidthMorph",
+            "commitAppsIslandWidthMorph",
+            "Motion.animateShow",
+            "Motion.animateHide",
+            "Motion.animateMorph",
+            "Motion.animateSurfaceWidthMorph",
+            "_modeCrossfadeClone",
+        ):
+            self.assertIn(tok, bc_src, f"Missing barContainer motion token {tok}")
+        self.assertNotIn("this._systemIsland.ease({\n                opacity: 0", bc_src)
+
+        if shutil.which("gjs") is None:
+            return
+
+        # GJS ESM syntax check for motion.js
+        js_lit = json.dumps(motion_path)
+        parse_cmd = (
+            "const GLib = imports.gi.GLib; "
+            f"const [ok, bytes] = GLib.file_get_contents({js_lit}); "
+            "if (!ok) throw new Error('read failed'); "
+            "Reflect.parse(imports.byteArray.toString(bytes), { target: 'module' });"
+        )
+        r = subprocess.run(["gjs", "-c", parse_cmd], capture_output=True, text=True, env=_gjs_env(), timeout=10)
+        self.assertEqual(r.returncode, 0, f"motion.js ESM parse failed: {r.stderr}")
+
+        # Live GJS functional test of motion.js timings, keyed reconciliation, FLIP deltas, reduced motion & bg morph
+        motion_uri = "file://" + os.path.abspath(motion_path)
+        script = f"""
+import Clutter from 'gi://Clutter';
+import * as M from '{motion_uri}';
+
+function assert(c, m) {{ if (!c) throw new Error(m); }}
+
+assert(M.SHOW_DURATION_MS === 260, 'show must be 260ms');
+assert(M.HIDE_DURATION_MS === 180, 'hide must be 180ms');
+assert(M.MORPH_DURATION_MS === 360, 'morph must be 360ms');
+assert(M.SHOW_MODE === Clutter.AnimationMode.EASE_OUT_QUINT, 'show mode must be EASE_OUT_QUINT');
+assert(M.HIDE_MODE === Clutter.AnimationMode.EASE_IN_QUAD, 'hide mode must be ease-in');
+assert(M.MORPH_MODE === Clutter.AnimationMode.EASE_OUT_QUINT, 'morph mode must be EASE_OUT_QUINT');
+assert(M.ADD_BOUNCE_MODE === Clutter.AnimationMode.EASE_OUT_BACK, 'add icon must use slight bounce');
+
+const diff = M.reconcileKeyedList(['a', 'b', 'c'], ['b', 'd', 'a']);
+assert(JSON.stringify(diff.added) === JSON.stringify(['d']), 'added mismatch');
+assert(JSON.stringify(diff.removed) === JSON.stringify(['c']), 'removed mismatch');
+assert(JSON.stringify(diff.kept) === JSON.stringify(['b', 'a']), 'kept mismatch');
+
+const deltas = M.computeFlipDeltas(new Map([['a', 10], ['b', 60]]), new Map([['a', 110], ['b', 60]]));
+assert(deltas.get('a') === -100 && !deltas.has('b'), 'FLIP delta mismatch');
+
+// Respect disabled animations + remove_all_transitions
+let removed = 0;
+let eased = null;
+let doneCalled = 0;
+const mockActor = {{
+    translation_x: 20,
+    scale_x: 1.0,
+    opacity: 100,
+    set_pivot_point() {{}},
+    remove_all_transitions() {{ removed++; }},
+    ease(p) {{ eased = p; }},
+}};
+
+M.setAnimationsOverrideForTest(true);
+assert(M.effectiveDuration(260) === 260, 'enabled duration');
+M.animateShow(mockActor, {{ opacity: 255, translation_y: 0 }});
+assert(removed === 1 && eased && eased.duration === 260 && eased.mode === M.SHOW_MODE, 'animateShow ease params');
+
+// Interrupted bg width morph preserves current scale_x
+const bgActor = {{
+    scale_x: 0.8,
+    pivot: null,
+    removed: 0,
+    eased: null,
+    set_pivot_point(px, py) {{ this.pivot = [px, py]; }},
+    remove_all_transitions() {{ this.removed++; }},
+    ease(p) {{ this.eased = p; }},
+}};
+M.animateSurfaceWidthMorph(bgActor, 200, 250, {{ pivotX: 0.5 }});
+assert(bgActor.removed >= 1 && Math.abs(bgActor.scale_x - 0.64) < 0.001, 'bg morph start scale from interrupted state');
+assert(bgActor.eased && bgActor.eased.duration === 360 && bgActor.eased.scale_x === 1.0, 'bg morph target 360ms');
+
+M.setAnimationsOverrideForTest(false);
+assert(M.effectiveDuration(260) === 0, 'disabled animations must yield 0ms');
+eased = null;
+M.animateHide(mockActor, {{ opacity: 0 }}, {{ onComplete: () => {{ doneCalled++; }} }});
+assert(eased === null && mockActor.opacity === 0 && doneCalled === 1, 'disabled motion applies synchronously');
+M.setAnimationsOverrideForTest(null);
+
+print('BAR_MOTION_D1_OK');
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+            tf.write(script)
+            tpath = tf.name
+        try:
+            res = subprocess.run(["gjs", "-m", tpath], capture_output=True, text=True, env=_gjs_env(), timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr + "\n" + res.stdout)
+            self.assertIn("BAR_MOTION_D1_OK", res.stdout)
+        finally:
+            if os.path.exists(tpath):
+                os.unlink(tpath)
+
 
 if __name__ == "__main__":
     unittest.main()
